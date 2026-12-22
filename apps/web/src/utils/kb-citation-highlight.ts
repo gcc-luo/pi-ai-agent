@@ -5,6 +5,38 @@ type NormalizedText = {
 };
 
 const BLOCK_SELECTOR = "p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre";
+const MAX_HIGHLIGHT_MATCHES = 6;
+
+/** Strips common Markdown syntax so raw chunk text matches rendered HTML text nodes. */
+export function stripMarkdownSyntax(value: string): string {
+  return value
+    .replace(/\r\n/g, "\n")
+    // Remove fenced code block markers while keeping code body
+    .replace(/^```[^\n]*\n?/gm, "")
+    .replace(/^```\s*$/gm, "")
+    // Remove table separator rows
+    .replace(/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/gm, "")
+    // Replace markdown images and links with visible text
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    // Strip leading heading / blockquote / list / checkbox prefixes per line
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+[.)]\s+/gm, "")
+    // Strip emphasis & inline code wrappers
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    // Flatten table cell pipes
+    .replace(/\|/g, " ")
+    // Collapse trailing/extra spaces while keeping newlines
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/^[ \t]+|[ \t]+$/gm, "")
+    .trim();
+}
 
 function normalizeWithOffsets(value: string): NormalizedText {
   let normalized = "";
@@ -39,7 +71,7 @@ function textNodes(element: Element): Text[] {
   let current = walker.nextNode();
   while (current) {
     const node = current as Text;
-    if (node.data && !node.parentElement?.closest("script,style,code,mark")) nodes.push(node);
+    if (node.data && !node.parentElement?.closest("script,style,mark")) nodes.push(node);
     current = walker.nextNode();
   }
   return nodes;
@@ -76,14 +108,28 @@ function wrapTextRange(element: Element, start: number, end: number): HTMLElemen
 }
 
 function candidatePhrases(value: string): string[] {
-  const normalized = normalizeWithOffsets(value).value;
-  if (!normalized) return [];
+  const cleaned = stripMarkdownSyntax(value);
+  const normalizedRaw = normalizeWithOffsets(value).value;
+  const normalizedClean = normalizeWithOffsets(cleaned).value;
 
-  const sentences = value
-    .split(/[。！？；.!?;\n]+/)
+  const lines = cleaned
+    .split(/\n+/)
+    .map((line) => normalizeWithOffsets(line).value)
+    .filter((line) => line.length >= 4);
+
+  const sentences = cleaned
+    .split(/[。！？；.!?;]+|\n+/)
     .map((sentence) => normalizeWithOffsets(sentence).value)
-    .filter((sentence) => sentence.length >= 8);
-  return [...new Set([normalized, ...sentences.sort((left, right) => right.length - left.length)])];
+    .filter((sentence) => sentence.length >= 6);
+
+  const ordered = [
+    normalizedRaw,
+    normalizedClean,
+    ...lines,
+    ...sentences.sort((left, right) => right.length - left.length),
+  ].filter(Boolean);
+
+  return [...new Set(ordered)];
 }
 
 /** Unwraps any previously inserted citation highlight marks. */
@@ -98,16 +144,27 @@ export function clearCitationHighlights(container: HTMLElement): void {
   }
 }
 
-/** Highlights the most specific passage found in rendered document content. */
-export function highlightCitationText(container: HTMLElement, citationText: string): HTMLElement | null {
+/** Highlights matching passages (including Markdown-formatted chunks) inside rendered HTML. */
+export function highlightCitationText(
+  container: HTMLElement,
+  citationText: string,
+  fallbackHeading?: string | null,
+): HTMLElement | null {
   const candidates = candidatePhrases(citationText);
-  if (!candidates.length) return null;
+  if (!candidates.length && !fallbackHeading) return null;
 
   const blocks = Array.from(container.querySelectorAll(BLOCK_SELECTOR));
   if (!blocks.length) blocks.push(container);
 
+  const highlightedBlocks = new Set<Element>();
+  let firstMark: HTMLElement | null = null;
+  let matchCount = 0;
+
+  // First try matching exact full raw/cleaned text against a single block (best for <pre> & short passages)
   for (const candidate of candidates) {
+    if (matchCount >= MAX_HIGHLIGHT_MATCHES) break;
     for (const block of blocks) {
+      if (highlightedBlocks.has(block)) continue;
       const nodes = textNodes(block);
       const rawText = nodes.map((node) => node.data).join("");
       const normalized = normalizeWithOffsets(rawText);
@@ -117,9 +174,37 @@ export function highlightCitationText(container: HTMLElement, citationText: stri
       const lastRawOffset = normalized.rawEnds[matchStart + candidate.length - 1];
       if (firstRawOffset === undefined || lastRawOffset === undefined) continue;
       const mark = wrapTextRange(block, firstRawOffset, lastRawOffset);
-      if (mark) return mark;
+      if (mark) {
+        highlightedBlocks.add(block);
+        if (!firstMark) firstMark = mark;
+        matchCount += 1;
+        break;
+      }
     }
   }
 
-  return null;
+  // Fallback: locate the section heading when chunk text differs significantly from rendered HTML
+  if (!firstMark && fallbackHeading) {
+    const headingCandidate = normalizeWithOffsets(stripMarkdownSyntax(fallbackHeading)).value;
+    if (headingCandidate.length >= 2) {
+      const headings = Array.from(container.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+      for (const heading of headings) {
+        const nodes = textNodes(heading);
+        const rawText = nodes.map((node) => node.data).join("");
+        const normalized = normalizeWithOffsets(rawText);
+        const matchStart = normalized.value.indexOf(headingCandidate);
+        if (matchStart < 0) continue;
+        const firstRawOffset = normalized.rawStarts[matchStart];
+        const lastRawOffset = normalized.rawEnds[matchStart + headingCandidate.length - 1];
+        if (firstRawOffset === undefined || lastRawOffset === undefined) continue;
+        const mark = wrapTextRange(heading, firstRawOffset, lastRawOffset);
+        if (mark) {
+          firstMark = mark;
+          break;
+        }
+      }
+    }
+  }
+
+  return firstMark;
 }

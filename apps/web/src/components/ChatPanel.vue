@@ -28,6 +28,7 @@ import type {
 import { renderMarkdown } from "../utils/markdown.js";
 import { TIP_BLOCK_RE, activeTipBody, activeTipLabel } from "../utils/skill-tips.js";
 import { stripKbContext, getKbSearchMeta, renderKbCitations, type KbCallState, type KbCitationMeta, type KbSearchMeta } from "../utils/kb-context.js";
+import { stripMarkdownSyntax } from "../utils/kb-citation-highlight.js";
 import { parseArtifacts } from "../utils/artifacts.js";
 import { summarizeTokenUsage } from "../utils/token-usage.js";
 import { calculateTokensPerSecond, estimateStreamTokens } from "../utils/token-speed.js";
@@ -885,7 +886,7 @@ function onMsgContentMouseOut(e: MouseEvent) {
 }
 
 function citationExcerpt(citation: KbCitationMeta): string {
-  const text = (citation.content ?? "").replace(/\s+/g, " ").trim();
+  const text = stripMarkdownSyntax(citation.content ?? "").replace(/\s+/g, " ").trim();
   return text.length > 140 ? `${text.slice(0, 140)}…` : text;
 }
 

@@ -68,10 +68,12 @@ const fileExtBadge = computed(() => {
 const matchedChunkCards = computed(() =>
   citationList.value.map((item) => {
     const chunk = findChunkFor(item);
+    const rawExcerpt = (item.content || chunk?.content || "").trim();
     return {
       citation: item,
       shortTitle: formatShortTitlePath(item.titlePath, item.fileName),
-      excerpt: (item.content || chunk?.content || "").trim(),
+      excerpt: rawExcerpt,
+      html: rawExcerpt ? renderMarkdown(rawExcerpt) : "",
       page: formatPageRange(item.pageStart, item.pageEnd),
     };
   }),
@@ -115,8 +117,9 @@ async function applyHighlight() {
   highlightFound.value = false;
   if (!documentRoot.value || viewMode.value !== "full") return;
   clearCitationHighlights(documentRoot.value);
-  if (highlightText.value) {
-    const mark = highlightCitationText(documentRoot.value, highlightText.value);
+  if (highlightText.value || activeCitation.value.titlePath) {
+    const fallbackHeading = formatShortTitlePath(activeCitation.value.titlePath, activeCitation.value.fileName);
+    const mark = highlightCitationText(documentRoot.value, highlightText.value, fallbackHeading);
     highlightFound.value = Boolean(mark);
     if (mark) mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
   } else if (targetChunk.value) {
@@ -316,7 +319,7 @@ onBeforeUnmount(() => { requestId++; });
               @click="selectCitation(card.citation, true)"
             >{{ t('kb.chat.viewer.jumpFull') }}</button>
           </div>
-          <div v-if="card.excerpt" class="matched-chunk-body">{{ card.excerpt }}</div>
+          <div v-if="card.html" class="matched-chunk-body markdown-content" v-html="card.html" />
           <div v-else class="matched-chunk-empty">{{ t("kb.chat.citation.noText") }}</div>
         </div>
       </div>
@@ -588,11 +591,27 @@ onBeforeUnmount(() => { requestId++; });
 }
 
 .document-content :deep(mark.kb-citation-highlight) {
-  padding: 1px 3px;
-  border-radius: 4px;
-  background: var(--accent-dim);
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 22%, #e6f6f4);
   color: var(--text-primary);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  animation: kb-cite-pulse 0.9s var(--ease-out);
+}
+
+:global([data-theme="dark"]) .document-content :deep(mark.kb-citation-highlight),
+:global([data-theme="gray"]) .document-content :deep(mark.kb-citation-highlight) {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--text-primary);
+}
+
+@keyframes kb-cite-pulse {
+  0% {
+    background: color-mix(in srgb, var(--accent) 42%, transparent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--accent) 22%, #e6f6f4);
+  }
 }
 
 .document-chunk {
@@ -724,8 +743,43 @@ onBeforeUnmount(() => { requestId++; });
   font-size: 13px;
   line-height: 1.62;
   color: var(--text-secondary);
-  white-space: pre-wrap;
   word-break: break-word;
+}
+.matched-chunk-body :deep(h1),
+.matched-chunk-body :deep(h2),
+.matched-chunk-body :deep(h3),
+.matched-chunk-body :deep(h4) {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.matched-chunk-body :deep(p) {
+  margin: 0 0 6px;
+}
+.matched-chunk-body :deep(p:last-child),
+.matched-chunk-body :deep(ul:last-child),
+.matched-chunk-body :deep(ol:last-child) {
+  margin-bottom: 0;
+}
+.matched-chunk-body :deep(ul),
+.matched-chunk-body :deep(ol) {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+.matched-chunk-body :deep(li) {
+  margin-bottom: 3px;
+}
+.matched-chunk-body :deep(code) {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.matched-chunk-body :deep(strong) {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .matched-chunk-empty {
