@@ -2094,8 +2094,13 @@ defineExpose({ revealNotificationMessage });
   background: transparent;
   box-shadow: none;
   animation: msgInRight 0.3s var(--ease-out) both;
-  /* reserve space for the absolutely-positioned timestamp floating below the bubble */
-  margin-bottom: 10px;
+  /* reserve space for the absolutely-positioned timestamp/copy row floating below the bubble */
+  margin-bottom: 28px;
+}
+
+.msg.user + .msg.user,
+.msg.user + .pending-queue-item {
+  margin-top: 4px;
 }
 
 /* The bubble itself — very pale blue, snubbed bottom-right tail */
@@ -2228,7 +2233,7 @@ defineExpose({ revealNotificationMessage });
   top: 100%;
   right: 0;
   flex-direction: row-reverse;
-  margin-top: 7px;
+  margin-top: 6px;
 }
 
 /* Copy button: always visible in the message actions row */
