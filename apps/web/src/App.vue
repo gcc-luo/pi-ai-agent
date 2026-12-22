@@ -56,7 +56,7 @@ const workspaceToolComponents: Partial<Record<WorkspaceToolKind, Component>> = {
   browser: WorkspaceBrowser,
   terminal: WorkspaceTerminal,
 };
-const sidebarWidth = ref(320);
+const sidebarWidth = ref(268);
 const sidebarMaxWidth = ref(0);
 const isSidebarResizing = ref(false);
 const PREVIEW_WIDTH_KEY = "pi-web-ui:workspace-panel-width:v1";
@@ -265,6 +265,15 @@ async function createSession() {
   selectedSessionId.value = s.id;
 }
 
+async function handleNewChatFromNav() {
+  activeNav.value = "chat";
+  if (selectedProjectId.value) {
+    await createSession();
+  } else {
+    showOnboardingProject.value = true;
+  }
+}
+
 async function createOnboardingProject(name: string, workdir: string) {
   const project = await projectStore.create(name, workdir);
   activeNav.value = "chat";
@@ -342,30 +351,30 @@ async function handleNotificationNavigation(target: NotificationNavigationTarget
 
 const lightOverrides = {
   common: {
-    primaryColor: "#00b894",
-    primaryColorHover: "#00d4a8",
-    primaryColorPressed: "#009d7e",
-    primaryColorSuppl: "#00b894",
-    bodyColor: "#f5f7f9",
+    primaryColor: "#0d9488",
+    primaryColorHover: "#0f766e",
+    primaryColorPressed: "#115e59",
+    primaryColorSuppl: "#0d9488",
+    bodyColor: "#f4f6f8",
     cardColor: "#ffffff",
     modalColor: "#ffffff",
     popoverColor: "#ffffff",
     inputColor: "#ffffff",
-    actionColor: "#f8fafc",
-    borderColor: "#cfd9e3",
-    dividerColor: "#dbe3eb",
-    textColor1: "#1a202c",
-    textColor2: "#5a6577",
-    textColor3: "#8b95a8",
-    borderRadius: "8px",
+    actionColor: "#f7f9fb",
+    borderColor: "#e6ebf0",
+    dividerColor: "#edf1f5",
+    textColor1: "#111827",
+    textColor2: "#526071",
+    textColor3: "#8b98a8",
+    borderRadius: "10px",
     borderRadiusSmall: "4px",
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
     fontFamilyMono: '"IBM Plex Mono", ui-monospace, monospace',
   },
   Button: {
-    colorPrimary: "#00b894",
-    colorHoverPrimary: "#00d4a8",
-    colorPressedPrimary: "#009d7e",
+    colorPrimary: "#0d9488",
+    colorHoverPrimary: "#0f766e",
+    colorPressedPrimary: "#115e59",
     textColorPrimary: "#ffffff",
     textColorHoverPrimary: "#ffffff",
     textColorPressedPrimary: "#ffffff",
@@ -374,11 +383,11 @@ const lightOverrides = {
   Input: {
     color: "#ffffff",
     colorFocus: "#ffffff",
-    border: "1px solid #cfd9e3",
-    borderHover: "1px solid #aebdcb",
-    borderFocus: "1px solid #00b894",
-    borderRadius: "8px",
-    caretColor: "#00b894",
+    border: "1px solid #e6ebf0",
+    borderHover: "1px solid #d3dce4",
+    borderFocus: "1px solid #0d9488",
+    borderRadius: "10px",
+    caretColor: "#0d9488",
   },
   Tree: {
     nodeColorHover: "#e4e8f0",
@@ -388,31 +397,31 @@ const lightOverrides = {
 
 const darkOverrides = {
   common: {
-    primaryColor: "#2dd4a8",
-    primaryColorHover: "#3de0b5",
-    primaryColorPressed: "#18b89a",
-    primaryColorSuppl: "#2dd4a8",
-    bodyColor: "#111318",
-    cardColor: "#1a1d24",
-    modalColor: "#1a1d24",
-    popoverColor: "#1a1d24",
-    inputColor: "#22262e",
-    actionColor: "#22262e",
-    borderColor: "#2a2e37",
-    dividerColor: "#22262e",
-    textColor1: "#e4e7ec",
-    textColor2: "#8b95a8",
-    textColor3: "#5a6577",
-    borderRadius: "8px",
+    primaryColor: "#2dd4bf",
+    primaryColorHover: "#5eead4",
+    primaryColorPressed: "#14b8a6",
+    primaryColorSuppl: "#2dd4bf",
+    bodyColor: "#111418",
+    cardColor: "#181c22",
+    modalColor: "#181c22",
+    popoverColor: "#181c22",
+    inputColor: "#1e232b",
+    actionColor: "#1e232b",
+    borderColor: "#272e38",
+    dividerColor: "#20262f",
+    textColor1: "#e8edf3",
+    textColor2: "#9aa7b8",
+    textColor3: "#687689",
+    borderRadius: "10px",
     borderRadiusSmall: "4px",
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
     fontFamilyMono: '"IBM Plex Mono", ui-monospace, monospace',
   },
   Button: {
-    colorPrimary: "#2dd4a8",
-    colorHoverPrimary: "#3de0b5",
-    colorPressedPrimary: "#18b89a",
-    textColorPrimary: "#ffffff",
+    colorPrimary: "#2dd4bf",
+    colorHoverPrimary: "#5eead4",
+    colorPressedPrimary: "#14b8a6",
+    textColorPrimary: "#042f2e",
     textColorHoverPrimary: "#ffffff",
     textColorPressedPrimary: "#ffffff",
     borderRadiusMedium: "8px",
@@ -420,11 +429,11 @@ const darkOverrides = {
   Input: {
     color: "#22262e",
     colorFocus: "#22262e",
-    border: "1px solid #2a2e37",
-    borderHover: "1px solid #3d4452",
-    borderFocus: "1px solid #2dd4a8",
-    borderRadius: "8px",
-    caretColor: "#2dd4a8",
+    border: "1px solid #272e38",
+    borderHover: "1px solid #36404e",
+    borderFocus: "1px solid #2dd4bf",
+    borderRadius: "10px",
+    caretColor: "#2dd4bf",
   },
   Tree: {
     nodeColorHover: "#22262e",
@@ -457,7 +466,7 @@ function openKbCitation(citation: KbCitationMeta) {
   <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides" :locale="naiveLocale" :date-locale="naiveDateLocale">
     <NMessageProvider>
     <div class="app-shell">
-      <NavRail :active-nav="activeNav" @navigate="activeNav = $event" />
+      <NavRail :active-nav="activeNav" @navigate="activeNav = $event" @new-chat="handleNewChatFromNav" />
 
       <div class="chat-layout" v-show="activeNav === 'chat'">
         <Sidebar
@@ -486,13 +495,13 @@ function openKbCitation(citation: KbCitationMeta) {
           <template v-if="hasWorkspace">
             <header class="workspace-header">
               <div class="header-left">
-                <h1 class="project-name">{{ projectStore.current?.name }}</h1>
-                <span class="session-tag" v-if="currentSession">
-                  {{ currentSession.title ?? t('sidebar.newSession') }}
+                <h1 class="project-name">{{ currentSession?.title ?? t('sidebar.newSession') }}</h1>
+                <span class="session-tag" v-if="projectStore.current?.name">
+                  {{ projectStore.current?.name }}
                 </span>
-                <span class="connection-status" :class="connection.status">
+                <span v-if="connection.status !== 'connected'" class="connection-status" :class="connection.status">
                   <span class="conn-dot" />
-                  {{ connection.status === "connected" ? t('sidebar.connected') : connection.status === "connecting" ? t('sidebar.connecting') : t('sidebar.disconnected') }}
+                  {{ connection.status === "connecting" ? t('sidebar.connecting') : t('sidebar.disconnected') }}
                 </span>
               </div>
               <div class="header-right">
@@ -581,15 +590,17 @@ function openKbCitation(citation: KbCitationMeta) {
         </main>
       </div>
 
-      <ModelPanel v-if="activeNav === 'model'" />
-      <SkillStoreView v-if="activeNav === 'skill-store'" />
-      <PluginManagerView v-if="activeNav === 'plugins'" />
-      <ConnectorView v-if="activeNav === 'connectors'" :project-id="selectedProjectId" />
-      <KnowledgeBaseView v-if="activeNav === 'knowledge-base'" />
-      <ExpertView v-if="activeNav === 'experts'" @summon-session="navigateToSession" />
-      <ScheduledTasksView v-if="activeNav === 'scheduled-tasks'" @navigate-session="navigateToScheduledSession" @manage-connectors="activeNav = 'connectors'" />
-      <ChannelView v-if="activeNav === 'channels'" />
-      <TrashView v-if="activeNav === 'trash'" @restore-project="navigateToProject" />
+      <div v-if="activeNav !== 'chat'" class="framed-view">
+        <ModelPanel v-if="activeNav === 'model'" />
+        <SkillStoreView v-if="activeNav === 'skill-store'" />
+        <PluginManagerView v-if="activeNav === 'plugins'" />
+        <ConnectorView v-if="activeNav === 'connectors'" :project-id="selectedProjectId" />
+        <KnowledgeBaseView v-if="activeNav === 'knowledge-base'" />
+        <ExpertView v-if="activeNav === 'experts'" @summon-session="navigateToSession" />
+        <ScheduledTasksView v-if="activeNav === 'scheduled-tasks'" @navigate-session="navigateToScheduledSession" @manage-connectors="activeNav = 'connectors'" />
+        <ChannelView v-if="activeNav === 'channels'" />
+        <TrashView v-if="activeNav === 'trash'" @restore-project="navigateToProject" />
+      </div>
     </div>
     </NMessageProvider>
   </NConfigProvider>
@@ -600,7 +611,7 @@ function openKbCitation(citation: KbCitationMeta) {
   display: flex;
   height: 100vh;
   overflow: hidden;
-  background: var(--bg-void);
+  background: var(--background-page);
 }
 
 .chat-layout {
@@ -608,6 +619,21 @@ function openKbCitation(citation: KbCitationMeta) {
   display: flex;
   min-width: 0;
   overflow: hidden;
+  padding: 8px 8px 8px 0;
+}
+
+.framed-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 8px 8px 8px 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--canvas-shadow);
 }
 
 .workspace {
@@ -615,8 +641,11 @@ function openKbCitation(citation: KbCitationMeta) {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: hidden;
   background: var(--bg-surface);
-  border-left: 1px solid var(--border-default);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--canvas-shadow);
 }
 
 /* ─── Header ─── */
@@ -627,7 +656,7 @@ function openKbCitation(citation: KbCitationMeta) {
   justify-content: space-between;
   height: var(--header-height);
   padding: 0 20px;
-  border-bottom: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   flex-shrink: 0;
 }
@@ -635,26 +664,30 @@ function openKbCitation(citation: KbCitationMeta) {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .project-name {
-  font-family: var(--font-mono);
-  font-size: 15px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .session-tag {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
   font-weight: 500;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-dim);
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .header-right {

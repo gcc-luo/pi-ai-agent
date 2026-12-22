@@ -50,12 +50,7 @@ const speedLabel = computed(() => formatTokenSpeed(props.tokensPerSec));
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: #e67e22;
-}
-
-:global([data-theme="dark"]) .composer-status-left,
-:global([data-theme="gray"]) .composer-status-left {
-  color: #f59e0b;
+  color: var(--live-color, #ea580c);
 }
 
 .composer-status-icon {

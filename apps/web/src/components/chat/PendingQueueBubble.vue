@@ -238,15 +238,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  border-bottom-right-radius: 4px;
-  border: 1px solid var(--chat-user-border, var(--border-default));
+  padding: 10px 15px;
+  border-radius: 16px;
+  border-bottom-right-radius: 5px;
+  border: 1px solid var(--chat-user-border, transparent);
   background: var(--chat-user-bg, var(--bg-elevated));
-  color: var(--text-primary);
-  font-size: 14px;
-  line-height: 1.55;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  color: var(--chat-user-text, var(--text-primary));
+  font-size: 14.5px;
+  line-height: 1.6;
   transition: opacity var(--transition-fast);
 }
 

@@ -1034,6 +1034,41 @@ function onRemoveQueued(id: string) {
   agent.removeQueuedMessage(props.sessionId, id);
 }
 
+const welcomeStarters = computed(() => [
+  {
+    id: "summarize",
+    title: t("chat.welcome.starter1Title"),
+    desc: t("chat.welcome.starter1Desc"),
+    prompt: t("chat.welcome.starter1Prompt"),
+  },
+  {
+    id: "draft",
+    title: t("chat.welcome.starter2Title"),
+    desc: t("chat.welcome.starter2Desc"),
+    prompt: t("chat.welcome.starter2Prompt"),
+  },
+  {
+    id: "analyze",
+    title: t("chat.welcome.starter3Title"),
+    desc: t("chat.welcome.starter3Desc"),
+    prompt: t("chat.welcome.starter3Prompt"),
+  },
+  {
+    id: "diagram",
+    title: t("chat.welcome.starter4Title"),
+    desc: t("chat.welcome.starter4Desc"),
+    prompt: t("chat.welcome.starter4Prompt"),
+  },
+]);
+
+function applyStarterPrompt(prompt: string) {
+  input.value = prompt;
+  nextTick(() => {
+    promptEditorRef.value?.setText(prompt);
+    promptEditorRef.value?.focus();
+  });
+}
+
 function onSkillSelect(name: string) {
   if (!selectedSkills.value.includes(name)) {
     selectedSkills.value = [...selectedSkills.value, name];
@@ -1455,18 +1490,47 @@ defineExpose({ revealNotificationMessage });
 
     <div class="messages" ref="messagesEl" @scroll="onMessagesScroll">
       <div v-if="!allMessages.length && !queuedMessages.length" class="empty-state">
-        <div class="empty-icon">
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-            <path
-              d="M4 8a4 4 0 014-4h12a4 4 0 014 4v8a4 4 0 01-4 4h-4.5L10 23v-3H8a4 4 0 01-4-4V8z"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-            />
-            <path d="M9 11h10M9 14h6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-          </svg>
+        <div class="welcome-head">
+          <div class="empty-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <h2 class="welcome-title">{{ t('chat.welcome.title') }}</h2>
+          <p class="empty-text">{{ t('chat.welcome.subtitle') }}</p>
         </div>
-        <p class="empty-text">{{ t('chat.empty') }}</p>
+        <div class="welcome-starters" data-test="chat-welcome-starters">
+          <button
+            v-for="starter in welcomeStarters"
+            :key="starter.id"
+            type="button"
+            class="starter-card"
+            :data-test="`starter-card-${starter.id}`"
+            @click="applyStarterPrompt(starter.prompt)"
+          >
+            <span class="starter-icon" aria-hidden="true">
+              <svg v-if="starter.id === 'summarize'" width="17" height="17" viewBox="0 0 20 20" fill="none">
+                <path d="M5 3.5h7l3 3v10A1.5 1.5 0 0 1 13.5 18h-8A1.5 1.5 0 0 1 4 16.5v-11A1.5 1.5 0 0 1 5.5 3.5Z" stroke="currentColor" stroke-width="1.5" />
+                <path d="M7.5 10h5M7.5 13h3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <svg v-else-if="starter.id === 'draft'" width="17" height="17" viewBox="0 0 20 20" fill="none">
+                <path d="M13.5 3.5l3 3-9.5 9.5H4v-3l9.5-9.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+              </svg>
+              <svg v-else-if="starter.id === 'analyze'" width="17" height="17" viewBox="0 0 20 20" fill="none">
+                <path d="M4 15.5V9M10 15.5V4.5M16 15.5v-4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+              <svg v-else width="17" height="17" viewBox="0 0 20 20" fill="none">
+                <rect x="3" y="4" width="14" height="12" rx="2.5" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="7.5" cy="8.5" r="1.4" fill="currentColor" />
+                <path d="M4 14l4-4 3 3 2.5-2.5 2.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <span class="starter-copy">
+              <span class="starter-title">{{ starter.title }}</span>
+              <span class="starter-desc">{{ starter.desc }}</span>
+            </span>
+          </button>
+        </div>
       </div>
 
       <template v-for="m in allMessages" :key="m.id">
@@ -2044,22 +2108,107 @@ defineExpose({ revealNotificationMessage });
 
 .empty-state {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 48px 24px;
-  gap: 12px;
-  animation: fadeIn 0.4s var(--ease-out) both;
+  padding: 36px 24px 28px;
+  gap: 28px;
+  text-align: center;
+  animation: fadeIn 0.35s var(--ease-out) both;
+}
+
+.welcome-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 .empty-icon {
-  color: var(--text-faint);
-  opacity: 0.5;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 6px;
+  place-items: center;
+  border-radius: 16px;
+  background: var(--accent-dim);
+  color: var(--text-accent);
+}
+
+.welcome-title {
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
 }
 
 .empty-text {
-  font-size: 13px;
-  color: var(--text-muted);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.welcome-starters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 600px;
+}
+
+.starter-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.starter-card:hover {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.starter-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-accent);
+}
+
+.starter-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.starter-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.starter-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 680px) {
+  .welcome-starters {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ─── Message Bubbles ─── */
@@ -2108,24 +2257,11 @@ defineExpose({ revealNotificationMessage });
   position: relative;
   background: var(--chat-user-bg);
   border: 1px solid var(--chat-user-border);
-  border-radius: var(--radius-lg);
-  border-bottom-right-radius: 2px;
-  padding: 10px 14px;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
-}
-
-/* a small blue corner mark accenting the tail */
-.msg.user .msg-body::after {
-  content: "";
-  position: absolute;
-  right: 8px;
-  bottom: 5px;
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid rgba(86, 132, 213, 0.6);
-  border-bottom: 1px solid rgba(86, 132, 213, 0.6);
-  border-bottom-right-radius: 1px;
-  opacity: 0.6;
+  border-radius: 16px;
+  border-bottom-right-radius: 5px;
+  padding: 10px 15px;
+  color: var(--chat-user-text);
+  box-shadow: none;
 }
 
 /* Assistant replies are document-style content, not chat bubbles. */
@@ -2686,15 +2822,15 @@ defineExpose({ revealNotificationMessage });
   container-type: inline-size;
   min-width: 0;
   flex-direction: column;
-  border: 1px solid var(--border-default);
-  border-radius: 16px;
+  border: 0;
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  box-shadow: var(--composer-shadow);
+  transition: box-shadow var(--transition-normal);
 }
 
 .composer-input-wrap:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-default));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: var(--composer-focus-shadow);
 }
 
 .composer-token-usage {
@@ -2896,16 +3032,16 @@ defineExpose({ revealNotificationMessage });
 
 .composer-add-trigger {
   display: grid;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
   place-items: center;
-  border: 0;
+  border: 1px solid var(--border-default);
   border-radius: 50%;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
 }
 
 .composer-add-trigger:hover,
@@ -3148,12 +3284,12 @@ defineExpose({ revealNotificationMessage });
 /* Embedded send button */
 .send-btn.embedded {
   width: auto;
-  height: 30px;
+  height: 32px;
   padding: 0 14px;
   gap: 5px;
-  border-radius: 15px;
+  border-radius: 999px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   z-index: 1;
 }
 .send-label {
@@ -3323,10 +3459,14 @@ defineExpose({ revealNotificationMessage });
   border-radius: var(--radius-md);
   border: none;
   background: var(--accent);
-  color: var(--bg-void);
+  color: #ffffff;
   cursor: pointer;
   transition: all var(--transition-fast);
   flex-shrink: 0;
+}
+:global([data-theme="dark"]) .send-btn:not(.stop),
+:global([data-theme="gray"]) .send-btn:not(.stop) {
+  color: #042f2e;
 }
 .send-btn:hover:not(:disabled) {
   background: var(--accent-hover);

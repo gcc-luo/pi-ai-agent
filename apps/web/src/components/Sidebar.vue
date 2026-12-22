@@ -24,7 +24,7 @@ const isRefreshingFiles = ref(false);
 const showProjectDropdown = ref(false);
 const showProjectManager = ref(false);
 const sessionsCollapsed = ref(false);
-const filesCollapsed = ref(false);
+const filesCollapsed = ref(true);
 
 const props = defineProps<{
   selectedProjectId: string | null;
@@ -417,8 +417,8 @@ function startDeleteSession(s: SessionDto) {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--background-panel);
-  border-right: 1px solid var(--border-color);
+  background: var(--background-page);
+  padding: 4px 6px 10px 2px;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -427,9 +427,8 @@ function startDeleteSession(s: SessionDto) {
 /* ─── Project Selector ─── */
 
 .sidebar-project {
-  padding: 10px 12px;
+  padding: 6px 6px 8px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--border-color);
 }
 
 .project-selector {
@@ -548,7 +547,12 @@ function startDeleteSession(s: SessionDto) {
   flex-direction: column;
   flex: 1 1 0;
   min-height: 0;
-  border-bottom: 1px solid var(--border-color);
+}
+.sidebar-section.sidebar-files {
+  flex: 0 0 auto;
+  max-height: 44%;
+  border-top: 1px solid var(--border-color);
+  padding-top: 4px;
 }
 .sidebar-section.collapsed {
   flex: 0 0 auto;
@@ -670,12 +674,14 @@ function startDeleteSession(s: SessionDto) {
 .section-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  margin: 0 8px;
-  border-radius: var(--radius-sm);
-  background: var(--background-hover);
-  color: var(--text-secondary);
+  gap: 7px;
+  height: 34px;
+  padding: 0 11px;
+  margin: 0 6px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--background-panel);
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 .section-search svg {
@@ -728,17 +734,8 @@ function startDeleteSession(s: SessionDto) {
   outline-offset: -2px;
 }
 .list-item.active {
-  background: var(--background-selected);
-}
-.list-item.active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--primary-color);
+  background: var(--background-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 .item-icon {
@@ -765,7 +762,7 @@ function startDeleteSession(s: SessionDto) {
   color: var(--text-primary);
 }
 .list-item.active .item-label {
-  color: var(--primary-color);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
