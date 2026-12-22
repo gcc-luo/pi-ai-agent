@@ -66,9 +66,7 @@ export function normalizePathKey(rawPath: string | null | undefined): string | n
   }
   const normalized = `${prefix}${segments.join("/")}`;
   if (!normalized) return null;
-  return /^[A-Za-z]:\//.test(normalized)
-    ? `${normalized[0]!.toLowerCase()}${normalized.slice(1)}`
-    : normalized;
+  return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
 }
 
 function fileNameFromPath(path: string): string {
@@ -200,12 +198,14 @@ export function extractToolResultText(result: unknown): string {
     const record = result as Record<string, unknown>;
     if (typeof record.content === "string") return record.content;
     if (Array.isArray(record.content)) {
-      const joined = record.content
-        .filter((part): part is { text: string } =>
-          Boolean(part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"),
-        )
-        .map((part) => part.text)
-        .join("\n");
+      if (record.content.length === 0) return "";
+      const textParts = record.content.filter((part): part is { text: string } =>
+        Boolean(part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"),
+      );
+      if (textParts.length === record.content.length) {
+        return textParts.map((part) => part.text).join("\n");
+      }
+      const joined = textParts.map((part) => part.text).join("\n");
       if (joined) return joined;
     }
     try {

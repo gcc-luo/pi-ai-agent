@@ -76,7 +76,7 @@ describe("describeToolCall", () => {
   });
 
   it("normalizes Windows and POSIX path keys consistently", () => {
-    expect(normalizePathKey("D:\\Repo\\apps\\web\\src\\App.vue")).toBe("d:/Repo/apps/web/src/App.vue");
+    expect(normalizePathKey("D:\\Repo\\apps\\web\\src\\App.vue")).toBe("d:/repo/apps/web/src/app.vue");
     expect(normalizePathKey("./src/../src/App.vue")).toBe("src/App.vue");
     expect(normalizePathKey("   ")).toBeNull();
   });
@@ -88,7 +88,10 @@ describe("resolveToolResultState", () => {
     expect(resolveToolResultState("complete", { isError: true, content: "boom" })).toBe("error");
     expect(resolveToolResultState("complete", undefined)).toBe("empty");
     expect(resolveToolResultState("complete", "")).toBe("empty");
+    expect(resolveToolResultState("complete", { content: [] })).toBe("empty");
+    expect(resolveToolResultState("complete", { content: [{ type: "text", text: "" }] })).toBe("empty");
     expect(resolveToolResultState("complete", { content: [{ type: "text", text: "   " }] })).toBe("empty");
+    expect(resolveToolResultState("complete", { content: [{ type: "image", data: "x" }] })).toBe("completed");
     expect(resolveToolResultState("complete", { content: [{ type: "text", text: "ok" }] })).toBe("completed");
   });
 
