@@ -297,6 +297,7 @@ function createPhaseSummary(
   narrationText: string | null,
   rawSteps: WorkStep[],
   running: boolean,
+  durationMs: number | null = null,
 ): WorkPhaseSummary {
   const steps = deduplicateConsecutiveReads(rawSteps);
   const counts: Record<WorkBeatLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -350,7 +351,7 @@ function createPhaseSummary(
     firstStepId,
     editedFiles: [...editedMap.values()],
     running,
-    durationMs: null,
+    durationMs,
   };
 }
 
@@ -366,6 +367,7 @@ export function buildWorkGroup(
 ): WorkGroupModel {
   const responseIndex = finalResponseIndex(messages);
   const rawSteps: WorkStep[] = [];
+  const rawStepTimestamps = new Map<string, number>();
   const toolIndexes = new Map<string, number>();
 
   if (kbSearch) {
@@ -386,30 +388,37 @@ export function buildWorkGroup(
     const messageDurationMs = typeof message.createdAt === "number" && typeof nextCreatedAt === "number"
       ? Math.max(0, nextCreatedAt - message.createdAt)
       : null;
+    const msgTs = typeof message.createdAt === "number" && Number.isFinite(message.createdAt)
+      ? message.createdAt
+      : null;
     const includeText = messageIndex !== responseIndex;
 
     (message.parts ?? []).forEach((part, partIndex) => {
       if (part.kind === "text") {
         if (includeText && part.text.trim()) {
+          const id = `narration:${message.id}:${partIndex}`;
           rawSteps.push({
-            id: `narration:${message.id}:${partIndex}`,
+            id,
             kind: "narration",
             level: 1,
             state: "completed",
             text: part.text.trim(),
           });
+          if (msgTs !== null) rawStepTimestamps.set(id, msgTs);
         }
         return;
       }
       if (part.kind === "thinking") {
+        const id = `thinking:${message.id}:${partIndex}`;
         rawSteps.push({
-          id: `thinking:${message.id}:${partIndex}`,
+          id,
           kind: "thinking",
           level: 1,
           state: "completed",
           text: part.text,
           durationMs: messageDurationMs,
         });
+        if (msgTs !== null) rawStepTimestamps.set(id, msgTs);
         return;
       }
       if (part.kind !== "tool_call") return;
@@ -426,6 +435,7 @@ export function buildWorkGroup(
         repeatCount: 1,
         durationMs: messageDurationMs,
       };
+      if (msgTs !== null) rawStepTimestamps.set(part.toolCallId, msgTs);
       const existingIndex = toolIndexes.get(part.toolCallId);
       if (existingIndex === undefined) {
         toolIndexes.set(part.toolCallId, rawSteps.length);
@@ -442,32 +452,83 @@ export function buildWorkGroup(
   }
 
   // Split into phases at narration boundaries.
-  const phases: WorkPhaseSummary[] = [];
+  const phaseBuckets: Array<{ narration: string | null; steps: WorkStep[]; boundaryTs: number | null }> = [];
   let pendingNarration: string | null = null;
+  let pendingBoundaryTs: number | null = null;
   let bucket: WorkStep[] = [];
-  const flushPhase = (phaseIndex: number, isLast: boolean) => {
+  const flushBucket = () => {
     if (!bucket.length) return;
-    phases.push(
-      createPhaseSummary(
-        `${runId}:phase:${phaseIndex}`,
-        pendingNarration,
-        bucket,
-        isActive && isLast && !answerStreaming,
-      ),
-    );
+    phaseBuckets.push({ narration: pendingNarration, steps: bucket, boundaryTs: pendingBoundaryTs });
     pendingNarration = null;
+    pendingBoundaryTs = null;
     bucket = [];
   };
 
   for (const step of rawSteps) {
     if (step.kind === "narration") {
-      flushPhase(phases.length, false);
+      flushBucket();
       pendingNarration = step.text;
+      pendingBoundaryTs = rawStepTimestamps.get(step.id) ?? null;
       continue;
     }
     bucket.push(step);
   }
-  flushPhase(phases.length, true);
+  flushBucket();
+
+  const storedDuration = storedDurationMs(messages[messages.length - 1]);
+  const totalDurationMs = isActive ? (activeElapsedMs ?? 0) : storedDuration;
+  const responseCreatedAt = responseIndex !== null && typeof messages[responseIndex]?.createdAt === "number"
+    ? messages[responseIndex]!.createdAt!
+    : null;
+
+  const bucketStartTs = (entry: (typeof phaseBuckets)[number]): number | null => {
+    if (entry.boundaryTs !== null) return entry.boundaryTs;
+    for (const step of entry.steps) {
+      const ts = rawStepTimestamps.get(step.id);
+      if (ts !== undefined) return ts;
+    }
+    return null;
+  };
+
+  const phases: WorkPhaseSummary[] = phaseBuckets.map((entry, phaseIndex) => {
+    const isLast = phaseIndex === phaseBuckets.length - 1;
+    let phaseDurationMs: number | null = null;
+
+    if (phaseBuckets.length === 1) {
+      phaseDurationMs = totalDurationMs;
+    } else {
+      const startTs = bucketStartTs(entry);
+      const nextStartTs = !isLast
+        ? bucketStartTs(phaseBuckets[phaseIndex + 1]!)
+        : responseCreatedAt;
+      if (startTs !== null && nextStartTs !== null && nextStartTs > startTs) {
+        phaseDurationMs = nextStartTs - startTs;
+      } else {
+        const timestamps = entry.steps
+          .map((step) => rawStepTimestamps.get(step.id))
+          .filter((ts): ts is number => ts !== undefined);
+        if (timestamps.length >= 2) {
+          const minTs = Math.min(...timestamps);
+          const maxTs = Math.max(...timestamps);
+          if (maxTs > minTs) phaseDurationMs = maxTs - minTs;
+        }
+        if (phaseDurationMs === null && entry.steps.length === 1 && entry.steps[0]!.kind === "kb_search") {
+          const kbDuration = entry.steps[0]!.kb.durationMs;
+          if (typeof kbDuration === "number" && Number.isFinite(kbDuration) && kbDuration >= 0) {
+            phaseDurationMs = kbDuration;
+          }
+        }
+      }
+    }
+
+    return createPhaseSummary(
+      `${runId}:phase:${phaseIndex}`,
+      entry.narration,
+      entry.steps,
+      isActive && isLast && !answerStreaming,
+      phaseDurationMs,
+    );
+  });
 
   const steps = phases.flatMap((phase) => phase.steps);
   const counts: Record<WorkBeatLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -497,7 +558,6 @@ export function buildWorkGroup(
   }
 
   const hasFinalResponse = responseIndex !== null;
-  const storedDuration = storedDurationMs(messages[messages.length - 1]);
   const status: WorkGroupModel["status"] = waitingForPermission
     ? "waiting_permission"
     : answerStreaming
@@ -513,7 +573,7 @@ export function buildWorkGroup(
   return {
     runId,
     status,
-    durationMs: isActive ? (activeElapsedMs ?? 0) : storedDuration,
+    durationMs: totalDurationMs,
     usage: summarizeTokenUsage(messages).session,
     steps,
     phases,

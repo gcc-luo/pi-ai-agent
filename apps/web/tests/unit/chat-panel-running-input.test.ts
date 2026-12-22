@@ -111,7 +111,7 @@ describe("ChatPanel running input", () => {
     });
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.get(".msg.assistant .work-group").text()).toContain("正在处理");
+    expect(wrapper.get(".msg.assistant .work-group").text()).toContain("正在工作");
     expect(wrapper.find(".msg.assistant .msg-avatar-label").exists()).toBe(false);
 
     agent.handle({

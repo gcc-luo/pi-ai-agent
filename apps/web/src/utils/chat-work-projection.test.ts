@@ -218,6 +218,44 @@ describe("annotateChatWorkRuns", () => {
     expect(annotated[2]!.workGroup).toBeNull();
   });
 
+  it("computes per-phase durations from message timestamps across multi-phase runs", () => {
+    const annotated = annotateChatWorkRuns(
+      [
+        userMsg("u1", "check context"),
+        assistantMsg("a1", [
+          { kind: "tool_call", toolCallId: "t1", name: "read_file", args: { path: "src/a.ts" }, status: "complete", result: "ok" },
+        ], { createdAt: 10_000 }),
+        assistantMsg("a2", [
+          { kind: "text", text: "我改为按项目本身来看。" },
+          { kind: "tool_call", toolCallId: "t2", name: "grep", args: { pattern: "contextWindow" }, status: "complete", result: "ok" },
+        ], { createdAt: 15_000 }),
+        assistantMsg("a3", [
+          { kind: "text", text: "再确认一下校验逻辑。" },
+          { kind: "tool_call", toolCallId: "t3", name: "read_file", args: { path: "src/b.ts" }, status: "complete", result: "ok" },
+        ], { createdAt: 54_000 }),
+        assistantMsg("a4", [{ kind: "text", text: "结论如下。" }], {
+          createdAt: 128_000,
+          metadata: { durationMs: 118_000 },
+        }),
+      ],
+      {
+        sessionId: "s1",
+        isBusy: false,
+        activeElapsedMs: null,
+        kbSearchByMessage: {},
+      },
+    );
+
+    const group = annotated[1]!.workGroup!;
+    expect(group.phases).toHaveLength(3);
+    expect(group.phases.map((p) => p.durationMs)).toEqual([5_000, 39_000, 74_000]);
+    expect(group.phases.map((p) => p.narrationText)).toEqual([
+      null,
+      "我改为按项目本身来看。",
+      "再确认一下校验逻辑。",
+    ]);
+  });
+
   it("handles waiting_permission, interrupted and failed outcomes", () => {
     const baseMessages = [
       userMsg("u1", "run"),
