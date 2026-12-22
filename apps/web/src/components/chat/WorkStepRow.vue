@@ -45,19 +45,39 @@ function measureThinkingOverflow() {
 }
 
 let resizeObserver: ResizeObserver | null = null;
-onMounted(() => {
-  measureThinkingOverflow();
-  if (typeof ResizeObserver !== "undefined" && textRef.value) {
+let rafId: number | null = null;
+
+function observeTextElement(el: HTMLElement | null) {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  if (typeof ResizeObserver !== "undefined" && el) {
     resizeObserver = new ResizeObserver(measureThinkingOverflow);
-    resizeObserver.observe(textRef.value);
+    resizeObserver.observe(el);
   }
+  measureThinkingOverflow();
+}
+
+watch(textRef, (el) => {
+  observeTextElement(el);
+}, { flush: "post" });
+
+onMounted(() => {
+  observeTextElement(textRef.value);
 });
 onUnmounted(() => {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
   resizeObserver?.disconnect();
   resizeObserver = null;
 });
 watch(() => (props.step.kind === "thinking" ? props.step.text : ""), () => {
-  requestAnimationFrame(measureThinkingOverflow);
+  if (rafId !== null) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(() => {
+    rafId = null;
+    measureThinkingOverflow();
+  });
 });
 
 function diagnosticText(diagnostics?: KbSearchDiagnostics): string {
@@ -84,8 +104,10 @@ function diagnosticText(diagnostics?: KbSearchDiagnostics): string {
 }
 
 function modeText(diagnostics?: KbSearchDiagnostics): string {
-  if (!diagnostics) return "";
-  return t(`kb.chat.card.mode.${diagnostics.mode}`);
+  if (!diagnostics?.mode) return "";
+  const key = `kb.chat.card.mode.${diagnostics.mode}`;
+  const label = t(key);
+  return label === key ? "" : label;
 }
 
 const kbSummary = computed(() => {
@@ -184,8 +206,8 @@ function toggle() {
           :class="{ italic: isThinking, truncated: !expanded, expanded }"
           :title="expanded ? undefined : labelText"
         >{{ isThinking && expanded && step.kind === 'thinking' ? step.text : labelText }}</span>
-        <span v-if="node?.live" class="work-step-sheen" aria-hidden="true">
-          <span class="work-step-sheen-text">{{ labelText }}</span>
+        <span v-if="node?.live && !expanded" class="work-step-sheen" aria-hidden="true">
+          <span class="work-step-sheen-text" :class="{ italic: isThinking }">{{ labelText }}</span>
         </span>
       </span>
       <span v-if="isTool && step.kind === 'tool' && step.repeatCount > 1" class="work-step-repeat">
@@ -331,11 +353,15 @@ function toggle() {
 .work-step-button.toggleable {
   cursor: pointer;
 }
-.work-step-button.toggleable:hover,
+.work-step-button.toggleable:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
 .work-step-button.toggleable:focus-visible {
   background: var(--bg-hover);
   color: var(--text-primary);
-  outline: none;
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
 }
 .work-step[data-step-state="error"] .work-step-button {
   color: var(--rose);
@@ -373,6 +399,9 @@ function toggle() {
   overflow: hidden;
   pointer-events: none;
   user-select: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, currentColor 35%, currentColor 65%, transparent);
+  -webkit-mask-size: calc(100% * var(--sheen-width)) 100%;
+  -webkit-mask-repeat: no-repeat;
   mask-image: linear-gradient(90deg, transparent, currentColor 35%, currentColor 65%, transparent);
   mask-size: calc(100% * var(--sheen-width)) 100%;
   mask-repeat: no-repeat;
@@ -386,6 +415,9 @@ function toggle() {
   white-space: nowrap;
   color: var(--work-step-beam);
   animation: work-step-sheen-text 2.4s linear infinite;
+}
+.work-step-sheen-text.italic {
+  font-style: italic;
 }
 @keyframes work-step-sheen {
   from { transform: translateX(calc(-100% * var(--sheen-width))); }
