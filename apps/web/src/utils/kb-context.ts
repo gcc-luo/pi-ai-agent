@@ -76,7 +76,20 @@ export function getKbSearchMeta(metadata: Record<string, unknown> | null): KbSea
   return metadata.kbSearch as KbSearchMeta;
 }
 
-// Replace [N] citations in text with chip HTML
+/**
+ * Condense a full KB titlePath like "PRD > 3. 功能需求 > 3.1 智能解析引擎"
+ * into the most informative leaf label for compact chips and cards.
+ */
+export function formatShortTitlePath(titlePath: string | null, fileName: string): string {
+  const stem = fileName.replace(/\.[^.]+$/, "").trim();
+  const raw = (titlePath ?? "").trim();
+  if (!raw) return stem || fileName;
+  const parts = raw.split(/\s*>\s*/).map((part) => part.trim()).filter(Boolean);
+  const last = parts.at(-1) ?? raw;
+  return last || stem || fileName;
+}
+
+// Replace [N] citations in text with compact numbered superscript buttons
 export function renderKbCitations(text: string, chunkMap: Record<number, KbCitationMeta>): string {
   return text.replace(/\[([1-9][0-9]*)\]/g, (match, numStr) => {
     const id = parseInt(numStr, 10);
@@ -91,7 +104,7 @@ export function renderKbCitations(text: string, chunkMap: Record<number, KbCitat
       parts.push(page);
     }
     const title = escapeHtml(parts.join(" · "));
-    return `<button type="button" class="kb-citation-chip" data-local-id="${id}" title="${title}" aria-label="${escapeHtml(t("kb.chat.citation.viewFile"))}: ${title}">📖 ${title}</button>`;
+    return `<button type="button" class="kb-citation-chip" data-local-id="${id}" title="${title}" aria-label="${escapeHtml(t("kb.chat.citation.viewFile"))}: ${title}">${id}</button>`;
   });
 }
 

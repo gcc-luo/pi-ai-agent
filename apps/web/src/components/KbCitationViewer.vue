@@ -5,21 +5,37 @@ import type { KbChunkDto, KbFileDto } from "@pi-web-ui/shared";
 import { api } from "../api/client.js";
 import { useI18n } from "../i18n/index.js";
 import { renderMarkdown } from "../utils/markdown.js";
-import { highlightCitationText } from "../utils/kb-citation-highlight.js";
-import type { KbCitationMeta } from "../utils/kb-context.js";
+import { clearCitationHighlights, highlightCitationText } from "../utils/kb-citation-highlight.js";
+import { formatShortTitlePath, type KbCitationMeta } from "../utils/kb-context.js";
 
-const props = defineProps<{ citation: KbCitationMeta }>();
+const props = defineProps<{
+  citation: KbCitationMeta;
+  citations?: KbCitationMeta[];
+}>();
+
 const { t } = useI18n();
 
+const activeCitation = ref<KbCitationMeta>(props.citation);
+const viewMode = ref<"full" | "chunks">("full");
 const file = ref<KbFileDto | null>(null);
 const fileContent = ref<string | null>(null);
 const chunks = ref<KbChunkDto[]>([]);
 const resolvedKbName = ref("");
+const loadedFileId = ref<string | null>(null);
 const loading = ref(false);
 const error = ref("");
 const documentRoot = ref<HTMLElement | null>(null);
 const highlightFound = ref(false);
 let requestId = 0;
+
+const citationList = computed<KbCitationMeta[]>(() =>
+  props.citations?.length ? props.citations : [props.citation],
+);
+
+const activeIndex = computed(() => {
+  const idx = citationList.value.findIndex((item) => item.localId === activeCitation.value.localId);
+  return idx >= 0 ? idx : 0;
+});
 
 const hasOriginalText = computed(() => fileContent.value !== null);
 const isMarkdown = computed(() => file.value?.ext.toLowerCase() === "md");
@@ -28,21 +44,57 @@ const formattedText = computed(() => {
   if (isMarkdown.value) return renderMarkdown(fileContent.value);
   return `<pre class="kb-plain-text">${escapeHtml(fileContent.value)}</pre>`;
 });
-const renderedChunks = computed(() => chunks.value
-  .filter((chunk) => chunk.content.trim())
-  .map((chunk) => ({ ...chunk, html: renderMarkdown(chunk.content) })));
-const targetChunk = computed(() => chunks.value.find((chunk) =>
-  (props.citation.segmentId && chunk.segmentId === props.citation.segmentId)
-  || chunk.id === props.citation.chunkId,
-) ?? null);
-const highlightText = computed(() => props.citation.content || targetChunk.value?.content || "");
-const pageLabel = computed(() => {
-  if (props.citation.pageStart == null) return "";
-  const end = props.citation.pageEnd;
-  return end != null && end !== props.citation.pageStart
-    ? t("kb.context.pageRange", { start: props.citation.pageStart, end })
-    : t("kb.context.pageSingle", { n: props.citation.pageStart });
+
+const renderedChunks = computed(() =>
+  chunks.value
+    .filter((chunk) => chunk.content.trim())
+    .map((chunk) => ({ ...chunk, html: renderMarkdown(chunk.content) })),
+);
+
+const targetChunk = computed(() => findChunkFor(activeCitation.value));
+
+const highlightText = computed(() =>
+  activeCitation.value.content || targetChunk.value?.content || "",
+);
+
+const pageLabel = computed(() => formatPageRange(activeCitation.value.pageStart, activeCitation.value.pageEnd));
+
+const fileExtBadge = computed(() => {
+  const name = file.value?.name ?? activeCitation.value.fileName;
+  const match = name.match(/\.([^.]+)$/);
+  return match?.[1]?.toUpperCase() || "DOC";
 });
+
+const matchedChunkCards = computed(() =>
+  citationList.value.map((item) => {
+    const chunk = findChunkFor(item);
+    return {
+      citation: item,
+      shortTitle: formatShortTitlePath(item.titlePath, item.fileName),
+      excerpt: (item.content || chunk?.content || "").trim(),
+      page: formatPageRange(item.pageStart, item.pageEnd),
+    };
+  }),
+);
+
+function findChunkFor(citation: KbCitationMeta): KbChunkDto | null {
+  return chunks.value.find((chunk) =>
+    (citation.segmentId && chunk.segmentId === citation.segmentId)
+    || chunk.id === citation.chunkId,
+  ) ?? null;
+}
+
+function formatPageRange(start: number | null, end: number | null): string {
+  if (start == null) return "";
+  return end != null && end !== start
+    ? t("kb.context.pageRange", { start, end })
+    : t("kb.context.pageSingle", { n: start });
+}
+
+function isSameFile(a: KbCitationMeta, b: KbCitationMeta): boolean {
+  if (a.fileId && b.fileId) return a.fileId === b.fileId;
+  return a.kbName === b.kbName && a.fileName === b.fileName;
+}
 
 async function resolveFileId(citation: KbCitationMeta): Promise<{ fileId: string; kbName: string }> {
   if (citation.fileId) return { fileId: citation.fileId, kbName: citation.kbName };
@@ -58,6 +110,21 @@ async function resolveFileId(citation: KbCitationMeta): Promise<{ fileId: string
   throw new Error(t("kb.chat.citation.fileUnavailable"));
 }
 
+async function applyHighlight() {
+  await nextTick();
+  highlightFound.value = false;
+  if (!documentRoot.value || viewMode.value !== "full") return;
+  clearCitationHighlights(documentRoot.value);
+  if (highlightText.value) {
+    const mark = highlightCitationText(documentRoot.value, highlightText.value);
+    highlightFound.value = Boolean(mark);
+    if (mark) mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  } else if (targetChunk.value) {
+    const targetEl = documentRoot.value.querySelector(".target-chunk");
+    targetEl?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }
+}
+
 async function loadCitation(citation: KbCitationMeta) {
   const currentRequest = ++requestId;
   loading.value = true;
@@ -65,6 +132,7 @@ async function loadCitation(citation: KbCitationMeta) {
   file.value = null;
   fileContent.value = null;
   chunks.value = [];
+  loadedFileId.value = null;
   resolvedKbName.value = citation.kbName;
   highlightFound.value = false;
 
@@ -84,24 +152,41 @@ async function loadCitation(citation: KbCitationMeta) {
     if (currentRequest !== requestId) return;
 
     file.value = detail;
+    loadedFileId.value = resolved.fileId;
     resolvedKbName.value = resolved.kbName;
     fileContent.value = textContent;
     chunks.value = fileChunks;
     loading.value = false;
 
-    await nextTick();
-    if (currentRequest !== requestId) return;
-    if (documentRoot.value && highlightText.value) {
-      const mark = highlightCitationText(documentRoot.value, highlightText.value);
-      highlightFound.value = Boolean(mark);
-      if (mark) mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    }
+    await applyHighlight();
   } catch (loadError) {
     if (currentRequest !== requestId) return;
     error.value = loadError instanceof Error ? loadError.message : t("kb.chat.citation.loadFailed");
   } finally {
     if (currentRequest === requestId) loading.value = false;
   }
+}
+
+function selectCitation(citation: KbCitationMeta, switchToFull = false) {
+  const previous = activeCitation.value;
+  activeCitation.value = citation;
+  if (switchToFull) viewMode.value = "full";
+  if (loadedFileId.value && isSameFile(previous, citation)) {
+    void applyHighlight();
+  } else {
+    void loadCitation(citation);
+  }
+}
+
+function stepCitation(delta: number) {
+  const nextIdx = activeIndex.value + delta;
+  const next = citationList.value[nextIdx];
+  if (next) selectCitation(next);
+}
+
+function switchViewMode(mode: "full" | "chunks") {
+  viewMode.value = mode;
+  if (mode === "full") void applyHighlight();
 }
 
 function escapeHtml(value: string): string {
@@ -114,18 +199,93 @@ function escapeHtml(value: string): string {
   })[character] ?? character);
 }
 
-watch(() => props.citation, (citation) => void loadCitation(citation), { immediate: true });
+watch(
+  () => props.citation,
+  (citation) => {
+    const previous = activeCitation.value;
+    activeCitation.value = citation;
+    if (loadedFileId.value && isSameFile(previous, citation)) {
+      void applyHighlight();
+    } else {
+      void loadCitation(citation);
+    }
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(() => { requestId++; });
 </script>
 
 <template>
   <div class="kb-citation-viewer">
-    <div class="citation-file-meta" v-if="file">
-      <span class="file-type">{{ file.ext.toUpperCase() }}</span>
-      <span>{{ resolvedKbName }}</span>
-      <span class="meta-separator">·</span>
-      <span>{{ file.status === "ready" ? t("kb.file.status.ready") : file.status }}</span>
-      <span v-if="pageLabel" class="page-label">{{ pageLabel }}</span>
+    <!-- Single-row compact topbar (no triple-repeated title) -->
+    <div class="citation-topbar">
+      <div class="citation-file-meta">
+        <span class="file-type">{{ fileExtBadge }}</span>
+        <span class="citation-file-name truncate" :title="file?.name ?? activeCitation.fileName">
+          {{ file?.name ?? activeCitation.fileName }}
+        </span>
+        <span v-if="resolvedKbName" class="kb-name-pill">{{ resolvedKbName }}</span>
+      </div>
+
+      <div class="viewer-mode-seg" role="tablist" :aria-label="t('kb.chat.viewer.modeFull')">
+        <button
+          type="button"
+          :class="{ active: viewMode === 'full' }"
+          data-test="viewer-mode-full"
+          @click="switchViewMode('full')"
+        >{{ t('kb.chat.viewer.modeFull') }}</button>
+        <button
+          type="button"
+          :class="{ active: viewMode === 'chunks' }"
+          data-test="viewer-mode-chunks"
+          @click="switchViewMode('chunks')"
+        >{{ t('kb.chat.viewer.modeChunks', { count: citationList.length }) }}</button>
+      </div>
+    </div>
+
+    <!-- Sticky Citation Navigator Bar -->
+    <div v-if="citationList.length" class="citation-nav" data-test="citation-nav">
+      <div class="citation-nav-row">
+        <div class="citation-nav-pills">
+          <button
+            v-for="item in citationList"
+            :key="item.localId"
+            type="button"
+            class="citation-nav-pill"
+            :class="{ active: activeCitation.localId === item.localId }"
+            :data-test="`citation-nav-pill-${item.localId}`"
+            :title="item.titlePath || item.fileName"
+            @click="selectCitation(item)"
+          >{{ item.localId }}</button>
+        </div>
+
+        <div class="citation-nav-controls">
+          <span class="citation-nav-counter">
+            {{ t('kb.chat.viewer.counter', { current: activeIndex + 1, total: citationList.length }) }}
+          </span>
+          <button
+            type="button"
+            class="citation-step-btn"
+            data-test="citation-prev-btn"
+            :disabled="activeIndex <= 0"
+            @click="stepCitation(-1)"
+          >‹ {{ t('kb.chat.viewer.prev') }}</button>
+          <button
+            type="button"
+            class="citation-step-btn"
+            data-test="citation-next-btn"
+            :disabled="activeIndex >= citationList.length - 1"
+            @click="stepCitation(1)"
+          >{{ t('kb.chat.viewer.next') }} ›</button>
+        </div>
+      </div>
+
+      <div v-if="activeCitation.titlePath || pageLabel" class="citation-nav-breadcrumb truncate">
+        <span v-if="activeCitation.titlePath">{{ activeCitation.titlePath }}</span>
+        <span v-if="activeCitation.titlePath && pageLabel" class="meta-separator">·</span>
+        <span v-if="pageLabel">{{ pageLabel }}</span>
+      </div>
     </div>
 
     <div v-if="loading" class="citation-state">
@@ -135,20 +295,34 @@ onBeforeUnmount(() => { requestId++; });
     <div v-else-if="error" class="citation-state error" role="alert">
       <span>{{ error }}</span>
     </div>
-    <div v-else-if="file" class="citation-scroll">
-      <article class="citation-document">
-        <div class="document-breadcrumb">{{ resolvedKbName }} <span>/</span> {{ file.name }}</div>
-        <h1>{{ file.name.replace(/\.[^.]+$/, "") }}</h1>
-        <div v-if="citation.titlePath || pageLabel" class="document-location">
-          <span v-if="citation.titlePath">{{ citation.titlePath }}</span>
-          <span v-if="citation.titlePath && pageLabel" class="meta-separator">·</span>
-          <span v-if="pageLabel">{{ pageLabel }}</span>
+    <div v-else class="citation-scroll">
+      <!-- Matched Chunks Card View -->
+      <div v-if="viewMode === 'chunks'" class="chunks-card-list" data-test="viewer-chunks-list">
+        <div
+          v-for="card in matchedChunkCards"
+          :key="card.citation.localId"
+          class="matched-chunk-card"
+          :class="{ active: activeCitation.localId === card.citation.localId }"
+        >
+          <div class="matched-chunk-head">
+            <span class="matched-chunk-title">
+              <span class="matched-chunk-num">{{ card.citation.localId }}</span>
+              <span class="truncate">{{ card.shortTitle }}</span>
+              <span v-if="card.page" class="matched-chunk-page">{{ card.page }}</span>
+            </span>
+            <button
+              type="button"
+              class="matched-chunk-jump"
+              @click="selectCitation(card.citation, true)"
+            >{{ t('kb.chat.viewer.jumpFull') }}</button>
+          </div>
+          <div v-if="card.excerpt" class="matched-chunk-body">{{ card.excerpt }}</div>
+          <div v-else class="matched-chunk-empty">{{ t("kb.chat.citation.noText") }}</div>
         </div>
-        <div class="citation-callout">
-          <span class="callout-dot" />
-          <span>{{ t("kb.chat.citation.located") }}</span>
-        </div>
+      </div>
 
+      <!-- Full Document Highlight View -->
+      <article v-else-if="file" class="citation-document">
         <div
           v-if="hasOriginalText"
           ref="documentRoot"
@@ -165,9 +339,7 @@ onBeforeUnmount(() => { requestId++; });
             <h2 v-if="chunk.titlePath">{{ chunk.titlePath }}</h2>
             <div v-html="chunk.html" />
             <div v-if="chunk.pageStart != null" class="chunk-page">
-              {{ chunk.pageEnd != null && chunk.pageEnd !== chunk.pageStart
-                ? t("kb.context.pageRange", { start: chunk.pageStart, end: chunk.pageEnd })
-                : t("kb.context.pageSingle", { n: chunk.pageStart }) }}
+              {{ formatPageRange(chunk.pageStart, chunk.pageEnd) }}
             </div>
           </section>
         </div>
@@ -189,56 +361,194 @@ onBeforeUnmount(() => { requestId++; });
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-deep);
+  background: var(--bg-surface);
+}
+
+.citation-topbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
 }
 
 .citation-file-meta {
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  font-size: 10px;
+  min-width: 0;
 }
 
 .file-type {
-  display: grid;
   flex: 0 0 auto;
-  place-items: center;
-  min-width: 23px;
-  height: 24px;
-  padding: 0 4px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
   background: var(--accent-dim);
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 8px;
+  color: var(--text-accent);
+  font-size: 10.5px;
   font-weight: 700;
 }
 
-.meta-separator {
-  color: var(--text-faint);
+.citation-file-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
-.page-label {
-  margin-left: auto;
+.kb-name-pill {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
 }
+
+.viewer-mode-seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--pill-bg, rgba(17, 24, 39, 0.06));
+}
+
+.viewer-mode-seg button {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.viewer-mode-seg button.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ─── Sticky Citation Navigator ─── */
+
+.citation-nav {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.citation-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.citation-nav-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.citation-nav-pill {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.citation-nav-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-accent);
+}
+
+.citation-nav-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+:global([data-theme="dark"]) .citation-nav-pill.active,
+:global([data-theme="gray"]) .citation-nav-pill.active {
+  color: #042f2e;
+}
+
+.citation-nav-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.citation-nav-counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.citation-step-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.citation-step-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-accent);
+}
+
+.citation-step-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.citation-nav-breadcrumb {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.meta-separator {
+  margin: 0 5px;
+}
+
+/* ─── Scroll & Content ─── */
 
 .citation-state {
   display: flex;
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   padding: 24px;
-  color: var(--text-muted);
-  font-size: 12px;
-  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .citation-state.error {
@@ -246,188 +556,180 @@ onBeforeUnmount(() => { requestId++; });
 }
 
 .citation-scroll {
-  min-height: 0;
   flex: 1;
-  overflow: auto;
-  padding: 22px clamp(18px, 3vw, 32px) 36px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
 }
 
 .citation-document {
-  max-width: 720px;
+  max-width: 680px;
   margin: 0 auto;
   color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.72;
 }
 
-.document-breadcrumb {
-  overflow: hidden;
-  margin-bottom: 18px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.document-breadcrumb span {
-  padding: 0 5px;
-  color: var(--text-faint);
-}
-
-.citation-document h1 {
-  margin: 0 0 7px;
-  color: var(--text-primary);
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  line-height: 1.35;
-}
-
-.document-location {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-bottom: 13px;
-  color: var(--text-secondary);
-  font-size: 10px;
-}
-
-.citation-callout {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 18px;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-  border-radius: var(--radius-sm);
-  background: var(--accent-dim);
-  color: var(--accent);
-  font-size: 10px;
-}
-
-.callout-dot {
-  width: 5px;
-  height: 5px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.document-content :deep(p) {
-  margin: 0 0 0.75em;
-  color: var(--text-secondary);
-}
-
-.document-content :deep(h1),
-.document-content :deep(h2),
-.document-content :deep(h3),
-.document-content :deep(h4),
-.document-chunk h2 {
-  margin: 1.15em 0 0.45em;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.45;
-}
-
-.document-content :deep(h1) {
-  font-size: 18px;
-}
-
-.document-content :deep(h3),
-.document-content :deep(h4) {
-  font-size: 12px;
-}
-
+.document-content :deep(h1) { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
+.document-content :deep(h2) { margin: 20px 0 8px; font-size: 15.5px; font-weight: 600; padding-bottom: 5px; border-bottom: 1px solid var(--border-subtle); }
+.document-content :deep(h3) { margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
+.document-content :deep(p) { margin: 0 0 10px; color: var(--text-secondary); }
 .document-content :deep(ul),
-.document-content :deep(ol) {
-  margin: 0.35em 0 0.8em;
-  padding-left: 1.5em;
-  color: var(--text-secondary);
-}
-
-.document-content :deep(li) {
-  margin: 0.15em 0;
-}
-
-.document-content :deep(li::marker) {
-  color: var(--accent);
-}
-
-.document-content :deep(blockquote) {
-  margin: 0.5em 0 0.8em;
-  padding: 0.2em 0 0.2em 12px;
-  border-left: 2px solid var(--border-active);
-  color: var(--text-secondary);
-}
-
-.document-content :deep(code) {
-  border-radius: 3px;
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-}
-
+.document-content :deep(ol) { margin: 4px 0 10px; padding-left: 20px; color: var(--text-secondary); }
+.document-content :deep(li) { margin-bottom: 4px; }
 .document-content :deep(pre) {
-  overflow: auto;
+  overflow-x: auto;
   padding: 10px 12px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--bg-void);
-  color: var(--text-secondary);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.7;
-  white-space: pre-wrap;
+  font-size: 12px;
 }
 
-.document-content :deep(.kb-citation-highlight) {
-  padding: 1px 2px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  box-decoration-break: clone;
+.document-content :deep(mark.kb-citation-highlight) {
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: var(--accent-dim);
   color: var(--text-primary);
-  outline: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .document-chunk {
-  margin: 0 0 14px;
-  padding: 9px 11px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
 }
 
 .document-chunk.target-chunk {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-default));
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-surface));
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .document-chunk h2 {
-  margin-top: 0;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 0;
+  padding: 0;
 }
 
 .chunk-page {
   margin-top: 6px;
+  font-size: 11px;
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 9px;
 }
 
 .highlight-notice {
-  margin: 16px 0 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
   background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .document-content :deep(*) {
-    scroll-behavior: auto !important;
-  }
+/* ─── Matched Chunks Card List ─── */
+
+.chunks-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.matched-chunk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.matched-chunk-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
+}
+
+.matched-chunk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.matched-chunk-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.matched-chunk-num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .matched-chunk-num,
+:global([data-theme="gray"]) .matched-chunk-num {
+  color: #042f2e;
+}
+
+.matched-chunk-page {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.matched-chunk-jump {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-dim);
+  color: var(--text-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.matched-chunk-jump:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.matched-chunk-body {
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.matched-chunk-empty {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 </style>

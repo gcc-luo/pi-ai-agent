@@ -5,7 +5,7 @@ export type WorkspaceToolKind = "files" | "browser" | "terminal";
 export type WorkspaceTabId = string;
 export type WorkspacePreviewTarget =
   | { kind: "file"; path: string }
-  | { kind: "citation"; citation: KbCitationMeta };
+  | { kind: "citation"; citation: KbCitationMeta; citations?: KbCitationMeta[] };
 
 export interface WorkspaceSessionPanel {
   projectId: string;

@@ -456,9 +456,9 @@ function openProjectFile(path: string) {
   workspaceTools.showPreview(selectedSessionId.value, selectedProjectId.value, { kind: "file", path });
 }
 
-function openKbCitation(citation: KbCitationMeta) {
+function openKbCitation(citation: KbCitationMeta, citations?: KbCitationMeta[]) {
   if (!selectedSessionId.value || !selectedProjectId.value) return;
-  workspaceTools.showPreview(selectedSessionId.value, selectedProjectId.value, { kind: "citation", citation });
+  workspaceTools.showPreview(selectedSessionId.value, selectedProjectId.value, { kind: "citation", citation, citations });
 }
 </script>
 

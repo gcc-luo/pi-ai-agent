@@ -16,7 +16,6 @@ const { t } = useI18n();
 
 const bindings = computed(() => kbBindingStore.getForSession(props.sessionId));
 
-// 绑定变化时预拉一次可搜索文件，保证刷新页面后 banner 计数正确
 watch(
   () => bindings.value.map((b) => b.kbId),
   (kbIds, prevKbIds) => {
@@ -31,42 +30,35 @@ watch(
 const summary = computed(() => {
   const kbIds = new Set(bindings.value.map((b) => b.kbId));
   const fileCount = bindings.value.reduce((acc, b) => {
-    if (b.fileFilter && b.fileFilter.length > 0) {
-      return acc + b.fileFilter.length;
-    }
-    // Count all searchable files if no filter
+    if (b.fileFilter && b.fileFilter.length > 0) return acc + b.fileFilter.length;
     return acc + kbFileStore.searchableFiles(b.kbId).length;
   }, 0);
-
   return { kbCount: kbIds.size, fileCount };
 });
 
-const kbNames = computed(() => {
-  return bindings.value.map((b) => {
-    const kb = kbStore.knowledgeBases.find((k) => k.id === b.kbId);
-    return kb?.name ?? b.kbId;
-  });
-});
+const kbNames = computed(() =>
+  bindings.value.map((b) => kbStore.knowledgeBases.find((k) => k.id === b.kbId)?.name ?? b.kbId),
+);
 
 function dismiss() {
-  // Save empty bindings to clear
   kbBindingStore.save(props.sessionId, []);
 }
 </script>
 
 <template>
   <div v-if="bindings.length > 0" class="kb-banner">
-    <svg width="14" height="14" viewBox="0 0 18 18" fill="none" class="kb-banner-icon">
-      <path d="M3 3h4a2 2 0 012 2v10a1.5 1.5 0 00-1.5-1.5H3V3z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
-      <path d="M15 3h-4a2 2 0 00-2 2v10a1.5 1.5 0 011.5-1.5H15V3z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+    <svg width="14" height="14" viewBox="0 0 18 18" fill="none" class="kb-banner-icon" aria-hidden="true">
+      <path d="M3 3h4a2 2 0 012 2v10a1.5 1.5 0 00-1.5-1.5H3V3z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+      <path d="M15 3h-4a2 2 0 00-2 2v10a1.5 1.5 0 011.5-1.5H15V3z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
     </svg>
-    <span class="kb-banner-text">
-      {{ t('kb.chat.banner', { kbCount: summary.kbCount, fileCount: summary.fileCount }) }}
-    </span>
-    <span class="kb-banner-names">{{ kbNames.join(', ') }}</span>
-    <button class="kb-banner-dismiss" @click="dismiss" :title="t('kb.chat.banner.dismiss')">
-      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-        <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+    <span class="kb-banner-label">{{ t('kb.chat.banner.scope') }}</span>
+    <div class="kb-banner-chips">
+      <span v-for="name in kbNames" :key="name" class="kb-banner-chip" :title="name">{{ name }}</span>
+    </div>
+    <span class="kb-banner-count">{{ t('kb.chat.banner', { kbCount: summary.kbCount, fileCount: summary.fileCount }) }}</span>
+    <button type="button" class="kb-banner-dismiss" @click="dismiss" :title="t('kb.chat.banner.dismiss')" :aria-label="t('kb.chat.banner.dismiss')">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+        <path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
       </svg>
     </button>
   </div>
@@ -78,47 +70,71 @@ function dismiss() {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: var(--accent-dim);
-  border: 1px dashed var(--accent);
-  color: var(--accent);
-  font-size: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-default));
+  color: var(--text-accent);
+  font-size: 12px;
 }
+
 .kb-banner-icon {
   flex-shrink: 0;
 }
-.kb-banner-text {
-  font-family: var(--font-mono);
+
+.kb-banner-label {
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
 }
-.kb-banner-names {
-  flex: 1;
+
+.kb-banner-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
+  overflow: hidden;
+  flex: 1;
+}
+
+.kb-banner-chip {
+  max-width: 180px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border-default));
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 10px;
 }
+
+.kb-banner-count {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .kb-banner-dismiss {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--accent);
+  color: var(--text-accent);
   cursor: pointer;
   flex-shrink: 0;
-  opacity: 0.6;
-  transition: all var(--transition-fast);
+  opacity: 0.7;
+  transition: opacity var(--transition-fast), background var(--transition-fast);
 }
+
 .kb-banner-dismiss:hover {
   opacity: 1;
-  background: rgba(0, 184, 148, 0.15);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 </style>

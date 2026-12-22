@@ -18,6 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: "toggle"): void;
   (event: "expand"): void;
+  (event: "select-kb-hit", localId: number): void;
 }>();
 
 const { t } = useI18n();
@@ -130,6 +131,7 @@ function phaseTimeline(phase: WorkPhaseSummary) {
             :key="step.id"
             :step="step"
             :node="phaseTimeline(phase).get(step.id)"
+            @select-kb-hit="emit('select-kb-hit', $event)"
           />
         </div>
       </div>
@@ -152,6 +154,7 @@ function phaseTimeline(phase: WorkPhaseSummary) {
           :key="step.id"
           :step="step"
           :node="phaseTimeline(liveActivePhase).get(step.id)"
+          @select-kb-hit="emit('select-kb-hit', $event)"
         />
       </div>
     </template>
@@ -227,6 +230,7 @@ function phaseTimeline(phase: WorkPhaseSummary) {
                 :key="step.id"
                 :step="step"
                 :node="phaseTimeline(phase).get(step.id)"
+                @select-kb-hit="emit('select-kb-hit', $event)"
               />
             </div>
           </div>
@@ -242,6 +246,7 @@ function phaseTimeline(phase: WorkPhaseSummary) {
             :key="step.id"
             :step="step"
             :node="singlePhaseTimeline.get(step.id)"
+            @select-kb-hit="emit('select-kb-hit', $event)"
           />
         </template>
       </div>

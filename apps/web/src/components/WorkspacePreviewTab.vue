@@ -18,5 +18,9 @@ const citationTarget = computed(() => props.target.kind === "citation" ? props.t
     :path="fileTarget.path"
     hide-header
   />
-  <KbCitationViewer v-else-if="citationTarget" :citation="citationTarget.citation" />
+  <KbCitationViewer
+    v-else-if="citationTarget"
+    :citation="citationTarget.citation"
+    :citations="citationTarget.citations"
+  />
 </template>

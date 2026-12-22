@@ -86,6 +86,18 @@ function candidatePhrases(value: string): string[] {
   return [...new Set([normalized, ...sentences.sort((left, right) => right.length - left.length)])];
 }
 
+/** Unwraps any previously inserted citation highlight marks. */
+export function clearCitationHighlights(container: HTMLElement): void {
+  const marks = Array.from(container.querySelectorAll("mark.kb-citation-highlight"));
+  for (const mark of marks) {
+    const parent = mark.parentNode;
+    if (!parent) continue;
+    while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+    parent.removeChild(mark);
+    parent.normalize();
+  }
+}
+
 /** Highlights the most specific passage found in rendered document content. */
 export function highlightCitationText(container: HTMLElement, citationText: string): HTMLElement | null {
   const candidates = candidatePhrases(citationText);

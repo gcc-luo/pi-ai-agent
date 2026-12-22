@@ -47,11 +47,12 @@ import WorkGroupBlock from "./chat/WorkGroupBlock.vue";
 import MessageActionBar from "./chat/MessageActionBar.vue";
 import ComposerStatusBar from "./chat/ComposerStatusBar.vue";
 import PendingQueueBubble from "./chat/PendingQueueBubble.vue";
+import KbSourcesCard from "./chat/KbSourcesCard.vue";
 
 const props = defineProps<{ sessionId: string; projectId: string }>();
 const emit = defineEmits<{
   (e: "select-file", path: string): void;
-  (e: "select-kb-citation", citation: KbCitationMeta): void;
+  (e: "select-kb-citation", citation: KbCitationMeta, citations: KbCitationMeta[]): void;
   (e: "manage-connectors"): void;
 }>();
 const agent = useAgentStore();
@@ -835,6 +836,59 @@ async function copyMessage(m: { id: string; role: string; parts: MessagePart[] }
 
 // Event delegation for code-block copy buttons rendered inside v-html.
 // The button markup is produced by renderMarkdown (wrapCodeBlocks).
+const activeCitationId = ref<number | null>(null);
+const hoveredCitation = ref<{ citation: KbCitationMeta; left: number; top: number } | null>(null);
+
+function sortedCitationsFor(chunkMap: Record<number, KbCitationMeta>): KbCitationMeta[] {
+  return Object.values(chunkMap).sort((a, b) => a.localId - b.localId);
+}
+
+function selectCitationFromMap(chunkMap: Record<number, KbCitationMeta>, localId: number) {
+  const citation = chunkMap[localId];
+  if (!citation) return;
+  activeCitationId.value = localId;
+  hoveredCitation.value = null;
+  emit("select-kb-citation", citation, sortedCitationsFor(chunkMap));
+}
+
+function onSelectKbHit(message: { chunkMap: Record<number, KbCitationMeta> }, localId: number) {
+  selectCitationFromMap(message.chunkMap, localId);
+}
+
+function onSelectSourceCardCitation(message: { chunkMap: Record<number, KbCitationMeta> }, citation: KbCitationMeta) {
+  activeCitationId.value = citation.localId;
+  hoveredCitation.value = null;
+  emit("select-kb-citation", citation, sortedCitationsFor(message.chunkMap));
+}
+
+function onMsgContentMouseOver(e: MouseEvent) {
+  const target = e.target as HTMLElement;
+  const chip = target.closest?.<HTMLButtonElement>(".kb-citation-chip");
+  if (!chip) return;
+  const messageId = chip.closest<HTMLElement>(".msg")?.dataset.msgId;
+  const localId = Number(chip.dataset.localId);
+  const message = allMessages.value.find((candidate) => candidate.id === messageId);
+  const citation = message?.chunkMap[localId];
+  if (!citation) return;
+  const rect = chip.getBoundingClientRect();
+  const cardWidth = 310;
+  const left = Math.min(window.innerWidth - cardWidth - 12, Math.max(12, rect.left - 24));
+  const top = Math.min(window.innerHeight - 160, rect.bottom + 8);
+  hoveredCitation.value = { citation, left, top };
+}
+
+function onMsgContentMouseOut(e: MouseEvent) {
+  const target = e.target as HTMLElement;
+  if (target.closest?.(".kb-citation-chip")) {
+    hoveredCitation.value = null;
+  }
+}
+
+function citationExcerpt(citation: KbCitationMeta): string {
+  const text = (citation.content ?? "").replace(/\s+/g, " ").trim();
+  return text.length > 140 ? `${text.slice(0, 140)}…` : text;
+}
+
 async function onMsgContentClick(e: MouseEvent) {
   const target = e.target as HTMLElement;
   const citationButton = target.closest?.<HTMLButtonElement>(".kb-citation-chip");
@@ -842,8 +896,7 @@ async function onMsgContentClick(e: MouseEvent) {
     const messageId = citationButton.closest<HTMLElement>(".msg")?.dataset.msgId;
     const localId = Number(citationButton.dataset.localId);
     const message = allMessages.value.find((candidate) => candidate.id === messageId);
-    const citation = message?.chunkMap[localId];
-    if (citation) emit("select-kb-citation", citation);
+    if (message) selectCitationFromMap(message.chunkMap, localId);
     return;
   }
 
@@ -1552,6 +1605,7 @@ defineExpose({ revealNotificationMessage });
           :can-toggle="m.workGroup.steps.length > 0"
           @toggle="toggleRun(m.runId, m.workGroup.steps.length > 0)"
           @expand="expandRun(m.runId)"
+          @select-kb-hit="onSelectKbHit(m, $event)"
         />
         <div v-if="!m.statusOnly" class="msg-body">
           <template v-for="(p, pi) in m.parts" :key="pi">
@@ -1594,7 +1648,7 @@ defineExpose({ revealNotificationMessage });
                 <div v-if="split.text" class="msg-content" @click="onMsgContentClick" v-html="renderMarkdown(split.text)"></div>
               </template>
             </template>
-            <div v-else-if="p.kind === 'text' && !m.hideActivityText" class="msg-content" @click="onMsgContentClick" v-html="renderKbCitations(renderMarkdown(p.text), m.chunkMap)"></div>
+            <div v-else-if="p.kind === 'text' && !m.hideActivityText" class="msg-content" @click="onMsgContentClick" @mouseover="onMsgContentMouseOver" @mouseout="onMsgContentMouseOut" v-html="renderKbCitations(renderMarkdown(p.text), m.chunkMap)"></div>
           </template>
           <!-- Artifact cards (files delivered by the agent) -->
           <template v-if="m.artifacts?.length">
@@ -1617,6 +1671,12 @@ defineExpose({ revealNotificationMessage });
             </div>
           </template>
         </div>
+        <KbSourcesCard
+          v-if="m.role === 'assistant' && !m.statusOnly && m.showMessageActions && !m.streaming && Object.keys(m.chunkMap).length > 0"
+          :citations="sortedCitationsFor(m.chunkMap)"
+          :active-citation-id="activeCitationId"
+          @select="onSelectSourceCardCitation(m, $event)"
+        />
         <MessageActionBar
           v-if="m.role === 'assistant' && !m.statusOnly && m.showMessageActions && !m.streaming"
           :copy-text="messagePlainText(m)"
@@ -1972,6 +2032,20 @@ defineExpose({ revealNotificationMessage });
       @close="respondToPermission(false)"
     />
     <Teleport to="body">
+      <div
+        v-if="hoveredCitation"
+        class="kb-hover-card"
+        role="tooltip"
+        :style="{ left: `${hoveredCitation.left}px`, top: `${hoveredCitation.top}px` }"
+      >
+        <div class="kb-hover-head">
+          <span class="kb-hover-num">{{ hoveredCitation.citation.localId }}</span>
+          <span class="kb-hover-file truncate">{{ hoveredCitation.citation.fileName }}</span>
+        </div>
+        <div v-if="hoveredCitation.citation.titlePath" class="kb-hover-path truncate">{{ hoveredCitation.citation.titlePath }}</div>
+        <div v-if="citationExcerpt(hoveredCitation.citation)" class="kb-hover-excerpt">{{ citationExcerpt(hoveredCitation.citation) }}</div>
+        <div class="kb-hover-foot">{{ t('kb.chat.hover.locateHint') }}</div>
+      </div>
       <div v-if="previewImage" class="image-lightbox" @click="closeImagePreview">
         <img :src="`data:${previewImage.mediaType};base64,${previewImage.data}`" :alt="previewImage.name" class="lightbox-img" />
       </div>
@@ -3501,27 +3575,89 @@ defineExpose({ revealNotificationMessage });
 .msg-content :deep(.kb-citation-chip) {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
   margin: 0 2px;
-  border-radius: 999px;
+  border: 0;
+  border-radius: 5px;
   background: var(--accent-dim);
-  border: 1px solid rgba(0, 184, 148, 0.3);
-  color: var(--accent);
-  font-family: var(--font-mono);
+  color: var(--text-accent);
+  font-family: var(--font-sans);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  line-height: 1;
   cursor: pointer;
   appearance: none;
   white-space: nowrap;
-  vertical-align: baseline;
-  line-height: 1.4;
-  transition: all var(--transition-fast);
+  vertical-align: 2px;
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
 }
 .msg-content :deep(.kb-citation-chip:hover) {
   background: var(--accent);
-  color: var(--bg-void);
-  border-color: var(--accent);
+  color: #ffffff;
+  transform: translateY(-0.5px);
+}
+:global([data-theme="dark"]) .msg-content :deep(.kb-citation-chip:hover),
+:global([data-theme="gray"]) .msg-content :deep(.kb-citation-chip:hover) {
+  color: #042f2e;
+}
+
+:global(.kb-hover-card) {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 310px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+:global(.kb-hover-head) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+:global(.kb-hover-num) {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+:global(.kb-hover-file) {
+  min-width: 0;
+}
+:global(.kb-hover-path) {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+:global(.kb-hover-excerpt) {
+  padding: 6px 8px;
+  border-left: 2.5px solid var(--accent);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+:global(.kb-hover-foot) {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-accent);
 }
 .msg-content :deep(.kb-citation-chip:focus-visible) {
   outline: 2px solid var(--accent);

@@ -12,6 +12,10 @@ const props = defineProps<{
   located?: boolean;
 }>();
 
+const emit = defineEmits<{
+  (e: "select-kb-hit", localId: number): void;
+}>();
+
 const { t } = useI18n();
 const expanded = ref(false);
 const textRef = ref<HTMLElement | null>(null);
@@ -266,18 +270,36 @@ function toggle() {
     <!-- KB search details -->
     <div v-if="expanded && isKb && step.kind === 'kb_search'" class="work-step-details kb-details">
       <div v-if="step.kb.hits?.length" class="kb-hits">
-        <div v-for="hit in step.kb.hits" :key="hit.localId" class="kb-hit">
+        <button
+          v-for="hit in step.kb.hits"
+          :key="hit.localId"
+          type="button"
+          class="kb-hit kb-hit-btn"
+          :data-test="`kb-hit-btn-${hit.localId}`"
+          @click="emit('select-kb-hit', hit.localId)"
+        >
           <span class="kb-hit-id">[{{ hit.localId }}]</span>
           <span class="kb-hit-file">{{ hit.fileName }}</span>
           <span v-if="hit.titlePath" class="kb-hit-title">{{ hit.titlePath }}</span>
           <span v-if="hit.pageStart != null" class="kb-hit-page">
             p.{{ hit.pageStart }}{{ hit.pageEnd != null && hit.pageEnd !== hit.pageStart ? `–${hit.pageEnd}` : "" }}
           </span>
-        </div>
+        </button>
       </div>
-      <div v-if="modeText(step.kb.diagnostics)" class="kb-diagnostic">{{ modeText(step.kb.diagnostics) }}</div>
-      <div v-if="diagnosticText(step.kb.diagnostics)" class="kb-diagnostic warning">
-        {{ diagnosticText(step.kb.diagnostics) }}
+      <div
+        v-if="modeText(step.kb.diagnostics) || diagnosticText(step.kb.diagnostics)"
+        class="kb-mode-row"
+      >
+        <span
+          class="kb-mode-pill"
+          :title="diagnosticText(step.kb.diagnostics) || undefined"
+        >
+          <svg v-if="diagnosticText(step.kb.diagnostics)" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4" />
+            <path d="M8 7v4.2M8 4.8v.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          </svg>
+          <span>{{ modeText(step.kb.diagnostics) || diagnosticText(step.kb.diagnostics) }}</span>
+        </span>
       </div>
       <div v-if="step.kb.error" class="kb-diagnostic error">{{ step.kb.error }}</div>
     </div>
@@ -589,17 +611,30 @@ function toggle() {
 .kb-hits {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
-.kb-hit {
+.kb-hit-btn {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   min-width: 0;
-  font-size: 11px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.kb-hit-btn:hover {
+  background: var(--accent-dim);
+  color: var(--text-accent);
 }
 .kb-hit-id {
-  color: var(--accent);
+  color: var(--text-accent);
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -609,6 +644,10 @@ function toggle() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.kb-hit-btn:hover .kb-hit-file,
+.kb-hit-btn:hover .kb-hit-title {
+  color: var(--text-accent);
 }
 .kb-hit-title {
   color: var(--text-secondary);
@@ -621,14 +660,28 @@ function toggle() {
   color: var(--text-muted);
   flex-shrink: 0;
 }
+.kb-mode-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+}
+.kb-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--text-muted);
+}
 .kb-diagnostic {
   margin-top: 6px;
   font-family: var(--font-sans);
   font-size: 11px;
   color: var(--text-muted);
-}
-.kb-diagnostic.warning {
-  color: var(--amber);
 }
 .kb-diagnostic.error {
   color: var(--rose);
