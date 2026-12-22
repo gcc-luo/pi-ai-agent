@@ -34,6 +34,25 @@ export interface KbSearchMeta {
   timestamp: number;
 }
 
+export interface KbCallState {
+  phase: "searching" | "done" | "empty" | "failed";
+  query: string;
+  hits?: {
+    localId: number;
+    chunkId: number;
+    kbId?: string;
+    fileId?: string;
+    kbName: string;
+    fileName: string;
+    titlePath: string | null;
+    pageStart: number | null;
+    pageEnd: number | null;
+  }[];
+  durationMs?: number;
+  error?: string;
+  diagnostics?: KbSearchDiagnostics;
+}
+
 export interface KbCitationMeta {
   localId: number;
   chunkId: number;
