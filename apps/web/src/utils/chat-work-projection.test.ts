@@ -79,6 +79,64 @@ describe("annotateChatWorkRuns", () => {
     expect(assistant.workGroup?.explorationCounts).toEqual({ read: 0, search: 1, list: 0 });
   });
 
+  it("falls back to persisted user.metadata.kbSearch when kbSearchByMessage is empty", () => {
+    const persistedKb = {
+      phase: "done",
+      query: "persisted query",
+      kbIds: ["kb-1"],
+      hits: [
+        {
+          localId: 1,
+          chunkId: 42,
+          kbName: "Docs",
+          fileName: "faq.md",
+          titlePath: "Setup",
+          pageStart: 1,
+          pageEnd: 2,
+        },
+      ],
+      durationMs: 28,
+      timestamp: 1000,
+    };
+
+    const annotated = annotateChatWorkRuns(
+      [
+        userMsg("u1", "how to setup", { kbSearch: persistedKb }),
+        assistantMsg("a1", [{ kind: "text", text: "See [1]." }]),
+      ],
+      {
+        sessionId: "s1",
+        isBusy: false,
+        activeElapsedMs: null,
+        kbSearchByMessage: {},
+      },
+    );
+
+    const assistant = annotated[1]!;
+    expect(assistant.showWorkGroup).toBe(true);
+    expect(assistant.workGroup?.steps[0]).toMatchObject({
+      kind: "kb_search",
+      level: 2,
+      state: "completed",
+      kb: {
+        phase: "done",
+        query: "persisted query",
+        durationMs: 28,
+        hits: [
+          {
+            localId: 1,
+            chunkId: 42,
+            kbName: "Docs",
+            fileName: "faq.md",
+            titlePath: "Setup",
+            pageStart: 1,
+            pageEnd: 2,
+          },
+        ],
+      },
+    });
+  });
+
   it("shows a running WorkGroup on pending-assistant when kb_search starts before assistant delta", () => {
     const annotated = annotateChatWorkRuns(
       [
@@ -234,6 +292,9 @@ describe("annotateChatWorkRuns", () => {
   it("extracts concise narration headline and isolates expanded state per session", () => {
     expect(narrationHeadline("First sentence. Second sentence.")).toBe("First sentence.");
     expect(narrationHeadline("第一句结论。第二句补充。")).toBe("第一句结论。");
+    expect(narrationHeadline("First sentence. 第二句。")).toBe("First sentence.");
+    expect(narrationHeadline("Updated ChatPanel.vue. 接下来运行测试。")).toBe("Updated ChatPanel.vue.");
+    expect(narrationHeadline("Check src/app.ts 文件。后面内容")).toBe("Check src/app.ts 文件。");
 
     setExpandedBlockState("s1", "run:u1", true);
     expect(getExpandedBlockState("s1", "run:u1")).toBe(true);

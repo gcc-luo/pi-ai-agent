@@ -149,7 +149,7 @@ export function clearExpandedBlockStates(): void {
 export function narrationHeadline(raw: string): string {
   const compact = raw.replace(/\s+/g, " ").trim();
   if (!compact) return "";
-  const match = compact.match(/^(.{1,80}?[。！？]|.{1,80}?[.!?](?:\s|$))/);
+  const match = compact.match(/^(.{1,80}?(?:[。！？]|[.!?](?:\s|$)))/);
   if (match && match[1]) return match[1].trim();
   return compact.length > 72 ? `${compact.slice(0, 71)}…` : compact;
 }
