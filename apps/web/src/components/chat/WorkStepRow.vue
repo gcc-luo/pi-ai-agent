@@ -125,6 +125,19 @@ const kbSummary = computed(() => {
   });
 });
 
+const isCommandStep = computed(() =>
+  props.step.kind === "tool"
+  && (props.step.descriptor.verb === "run" || props.step.descriptor.verb === "verify")
+  && Boolean(props.step.descriptor.target),
+);
+
+const commandHeadingLabel = computed(() => {
+  if (props.step.kind !== "tool") return "";
+  return props.step.descriptor.verb === "verify"
+    ? t("chat.workStep.verb.verify")
+    : t("chat.workStep.runCommand");
+});
+
 const toolVerbLabel = computed(() =>
   props.step.kind === "tool" ? t(`chat.workStep.verb.${props.step.descriptor.verb}`) : "",
 );
@@ -195,36 +208,59 @@ function toggle() {
       :is="canToggle ? 'button' : 'div'"
       :type="canToggle ? 'button' : undefined"
       class="work-step-button"
-      :class="{ toggleable: canToggle, expanded, thinking: isThinking }"
+      :class="{ toggleable: canToggle, expanded, thinking: isThinking, command: isCommandStep }"
       :aria-expanded="canToggle ? expanded : undefined"
       @click="toggle"
     >
-      <span class="work-step-text">
-        <span
-          ref="textRef"
-          class="work-step-label"
-          :class="{ italic: isThinking, truncated: !expanded, expanded }"
-          :title="expanded ? undefined : labelText"
-        >{{ isThinking && expanded && step.kind === 'thinking' ? step.text : labelText }}</span>
-        <span v-if="node?.live && !expanded" class="work-step-sheen" aria-hidden="true">
-          <span class="work-step-sheen-text" :class="{ italic: isThinking }">{{ labelText }}</span>
+      <template v-if="isCommandStep && step.kind === 'tool'">
+        <div class="command-step-main">
+          <div class="command-step-top">
+            <span v-if="step.state === 'running'" class="command-step-spinner" aria-hidden="true" />
+            <span class="command-step-heading">{{ commandHeadingLabel }}</span>
+            <span v-if="step.repeatCount > 1" class="work-step-repeat">×{{ step.repeatCount }}</span>
+            <svg
+              class="work-step-chevron command-chevron"
+              :class="{ open: expanded }"
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div class="command-step-line" :title="step.descriptor.target">{{ step.descriptor.target }}</div>
+        </div>
+      </template>
+      <template v-else>
+        <span class="work-step-text">
+          <span
+            ref="textRef"
+            class="work-step-label"
+            :class="{ italic: isThinking, truncated: !expanded, expanded }"
+            :title="expanded ? undefined : labelText"
+          >{{ isThinking && expanded && step.kind === 'thinking' ? step.text : labelText }}</span>
+          <span v-if="node?.live && !expanded" class="work-step-sheen" aria-hidden="true">
+            <span class="work-step-sheen-text" :class="{ italic: isThinking }">{{ labelText }}</span>
+          </span>
         </span>
-      </span>
-      <span v-if="isTool && step.kind === 'tool' && step.repeatCount > 1" class="work-step-repeat">
-        ×{{ step.repeatCount }}
-      </span>
-      <svg
-        v-if="canToggle"
-        class="work-step-chevron"
-        :class="{ open: expanded }"
-        width="12"
-        height="12"
-        viewBox="0 0 12 12"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
+        <span v-if="isTool && step.kind === 'tool' && step.repeatCount > 1" class="work-step-repeat">
+          ×{{ step.repeatCount }}
+        </span>
+        <svg
+          v-if="canToggle"
+          class="work-step-chevron"
+          :class="{ open: expanded }"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </template>
     </component>
 
     <!-- KB search details -->
@@ -349,6 +385,52 @@ function toggle() {
 }
 .work-step-button.expanded.thinking {
   align-items: flex-start;
+}
+.work-step-button.command {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.command-step-main {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.command-step-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.command-step-spinner {
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--work-rail);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  flex: 0 0 10px;
+  animation: work-step-spin 0.85s linear infinite;
+}
+@keyframes work-step-spin {
+  to { transform: rotate(360deg); }
+}
+.command-step-heading {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.command-step-line {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-step-chevron.command-chevron {
+  opacity: 1;
 }
 .work-step-button.toggleable {
   cursor: pointer;

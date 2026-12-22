@@ -44,6 +44,7 @@ import ArtifactCard from "./ArtifactCard.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import WorkGroupBlock from "./chat/WorkGroupBlock.vue";
 import MessageActionBar from "./chat/MessageActionBar.vue";
+import ComposerStatusBar from "./chat/ComposerStatusBar.vue";
 
 const props = defineProps<{ sessionId: string; projectId: string }>();
 const emit = defineEmits<{
@@ -1222,6 +1223,40 @@ const pendingTipLabel = computed(() => {
   return key ? t(key) : null;
 });
 
+const activeComposerStatus = computed(() => {
+  if (!isBusy.value) return "";
+  if (pendingPermission.value) return t("chat.statusBar.waitingPermission");
+  const activeGroup = [...allMessages.value].reverse().find((m) => m.role === "assistant" && m.workGroup)?.workGroup ?? null;
+  if (!activeGroup) return t("chat.statusBar.generating");
+  const runningStep = [...activeGroup.steps].reverse().find((step) => step.state === "running");
+  if (!runningStep) return t("chat.statusBar.generating");
+  if (runningStep.kind === "kb_search") return t("chat.statusBar.kbSearching");
+  if (runningStep.kind === "thinking") return t("chat.statusBar.thinking");
+  if (runningStep.kind === "tool") {
+    switch (runningStep.descriptor.verb) {
+      case "run":
+      case "verify":
+        return t("chat.statusBar.runningShell");
+      case "read":
+        return t("chat.statusBar.reading");
+      case "search":
+      case "list":
+        return t("chat.statusBar.searching");
+      case "edit":
+      case "create":
+      case "delete":
+        return t("chat.statusBar.editing");
+      case "browser":
+        return t("chat.statusBar.browser");
+      case "computer":
+        return t("chat.statusBar.computer");
+      default:
+        return t("chat.statusBar.runningTool", { tool: runningStep.descriptor.toolName });
+    }
+  }
+  return t("chat.statusBar.generating");
+});
+
 defineExpose({ revealNotificationMessage });
 </script>
 
@@ -1474,6 +1509,11 @@ defineExpose({ revealNotificationMessage });
         class="file-input-hidden"
         :accept="ALL_EXTS_ACCEPT"
         @change="onFilePicked"
+      />
+      <ComposerStatusBar
+        v-if="isBusy"
+        :status-text="activeComposerStatus"
+        :elapsed-ms="activeElapsedMs ?? 0"
       />
       <div class="composer-input-wrap">
         <ComposerPromptEditor
