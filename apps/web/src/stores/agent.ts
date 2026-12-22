@@ -14,6 +14,26 @@ interface StreamMessage {
   error?: string;
 }
 
+export interface QueuedAttachmentFile {
+  id: string;
+  name: string;
+  ext: string;
+  content: string;
+  size: number;
+}
+
+export interface QueuedPrompt {
+  id: string;
+  rawText: string;
+  content: string;
+  skills: string[];
+  files: QueuedAttachmentFile[];
+  images: ImageAttachment[];
+  connectorIds: string[];
+  createdAt: number;
+  paused: boolean;
+}
+
 type PermissionRequest = Extract<ServerEvent, { type: "permission_request" }>;
 
 const PROMPT_ERROR_CODES = new Set([
@@ -118,9 +138,11 @@ export const useAgentStore = defineStore("agent", {
       at: number;
     }>,
     pendingPermissions: {} as Record<string, PermissionRequest>,
+    queuedMessages: {} as Record<string, QueuedPrompt[]>,
   }),
   getters: {
     messagesFor: (state) => (sessionId: string): StreamMessage[] => state.streams[sessionId] ?? [],
+    queuedMessagesFor: (state) => (sessionId: string): QueuedPrompt[] => state.queuedMessages[sessionId] ?? [],
     currentModelLabel: (state) => {
       const m = state.models.find((m) => m.id === state.currentModel);
       return m?.label ?? state.currentModel ?? "";
@@ -253,10 +275,89 @@ export const useAgentStore = defineStore("agent", {
       // failure. Ignore any transient model error buffered for that run.
       delete this.pendingModelErrors[sessionId];
       this.runOutcomes[sessionId] = "interrupted";
+      this.pauseQueuedMessages(sessionId);
       if (!wsClient.send({ type: "interrupt", sessionId })) {
         this.runStates[sessionId] = "idle";
         delete this.runStartedAt[sessionId];
       }
+    },
+    enqueueMessage(sessionId: string, item: Omit<QueuedPrompt, "id" | "createdAt" | "paused">): QueuedPrompt {
+      const entry: QueuedPrompt = {
+        ...item,
+        skills: [...item.skills],
+        files: item.files.map((f) => ({ ...f })),
+        images: item.images.map((img) => ({ ...img })),
+        connectorIds: [...item.connectorIds],
+        id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: Date.now(),
+        paused: false,
+      };
+      this.queuedMessages[sessionId] = [...(this.queuedMessages[sessionId] ?? []), entry];
+      return entry;
+    },
+    removeQueuedMessage(sessionId: string, id: string): QueuedPrompt | null {
+      const list = this.queuedMessages[sessionId] ?? [];
+      const index = list.findIndex((item) => item.id === id);
+      if (index < 0) return null;
+      const [removed] = list.slice(index, index + 1);
+      this.queuedMessages[sessionId] = list.filter((item) => item.id !== id);
+      return removed ?? null;
+    },
+    moveQueuedMessage(sessionId: string, id: string, direction: "up" | "down"): boolean {
+      const list = [...(this.queuedMessages[sessionId] ?? [])];
+      const index = list.findIndex((item) => item.id === id);
+      if (index < 0) return false;
+      const target = direction === "up" ? index - 1 : index + 1;
+      if (target < 0 || target >= list.length) return false;
+      const current = list[index]!;
+      list[index] = list[target]!;
+      list[target] = current;
+      this.queuedMessages[sessionId] = list;
+      return true;
+    },
+    pauseQueuedMessages(sessionId: string) {
+      const list = this.queuedMessages[sessionId];
+      if (!list?.length) return;
+      this.queuedMessages[sessionId] = list.map((item) => (item.paused ? item : { ...item, paused: true }));
+    },
+    steerQueuedMessage(sessionId: string, id: string): boolean {
+      const list = this.queuedMessages[sessionId] ?? [];
+      const item = list.find((candidate) => candidate.id === id);
+      if (!item || item.images.length > 0 || !this.isSessionBusy(sessionId)) return false;
+      if (!wsClient.send({ type: "steer", sessionId, content: item.content })) return false;
+      this.queuedMessages[sessionId] = list.filter((candidate) => candidate.id !== id);
+      this.appendUser(sessionId, item.content);
+      return true;
+    },
+    sendQueuedMessageNow(sessionId: string, id: string): boolean {
+      if (this.isSessionBusy(sessionId)) return false;
+      const removed = this.removeQueuedMessage(sessionId, id);
+      if (!removed) return false;
+      const rest = this.queuedMessages[sessionId];
+      if (rest?.length) {
+        this.queuedMessages[sessionId] = rest.map((item) => (item.paused ? { ...item, paused: false } : item));
+      }
+      this.send(
+        sessionId,
+        removed.content,
+        removed.images.length ? removed.images : undefined,
+        removed.connectorIds,
+      );
+      return true;
+    },
+    flushNextQueuedMessage(sessionId: string): boolean {
+      if (this.isSessionBusy(sessionId)) return false;
+      const list = this.queuedMessages[sessionId] ?? [];
+      const next = list[0];
+      if (!next || next.paused) return false;
+      this.queuedMessages[sessionId] = list.slice(1);
+      this.send(
+        sessionId,
+        next.content,
+        next.images.length ? next.images : undefined,
+        next.connectorIds,
+      );
+      return true;
     },
     compact(sessionId: string) {
       if (this.isSessionBusy(sessionId)) return false;
@@ -359,6 +460,7 @@ export const useAgentStore = defineStore("agent", {
           || e.code === "project_workdir_missing"
         )) {
           this.runOutcomes[e.sessionId] = "failed";
+          this.pauseQueuedMessages(e.sessionId);
           const lastUser = [...(this.streams[e.sessionId] ?? [])]
             .reverse()
             .find((message) => message.role === "user");
@@ -430,6 +532,13 @@ export const useAgentStore = defineStore("agent", {
                   }
                 : message,
             );
+          }
+        }
+        if (e.status === "idle") {
+          if (this.runOutcomes[sid] === "interrupted" || this.runOutcomes[sid] === "failed") {
+            this.pauseQueuedMessages(sid);
+          } else if (wasWorking) {
+            this.flushNextQueuedMessage(sid);
           }
         }
         return;

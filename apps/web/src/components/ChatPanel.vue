@@ -46,6 +46,7 @@ import ConfirmDialog from "./ConfirmDialog.vue";
 import WorkGroupBlock from "./chat/WorkGroupBlock.vue";
 import MessageActionBar from "./chat/MessageActionBar.vue";
 import ComposerStatusBar from "./chat/ComposerStatusBar.vue";
+import PendingQueueBubble from "./chat/PendingQueueBubble.vue";
 
 const props = defineProps<{ sessionId: string; projectId: string }>();
 const emit = defineEmits<{
@@ -934,6 +935,19 @@ function toolArtifacts(result: unknown): ArtifactItem[] {
   );
 }
 
+const queuedMessages = computed(() => agent.queuedMessagesFor(props.sessionId));
+const hasComposerContent = computed(() =>
+  Boolean(input.value.trim() || selectedSkills.value.length || attachedFiles.value.length || attachedImages.value.length),
+);
+
+watch(
+  () => queuedMessages.value.length,
+  () => {
+    if (followLiveOutput.value) nextTick(scrollToBottom);
+    else newContentBelow.value = true;
+  },
+);
+
 function send() {
   const text = promptEditorRef.value?.getUserText() ?? input.value;
   const skills = selectedSkills.value;
@@ -954,13 +968,70 @@ function send() {
     ? images.map((img) => ({ name: img.name, mediaType: img.mediaType, data: img.data }))
     : undefined;
   const connectorIds = selectedConnectorTokens.value.map((connector) => connector.id);
-  agent.send(props.sessionId, `${tipPrefix}${filePrefix}${text}${skillSuffix}`, imageAttachments, connectorIds);
+  const fullContent = `${tipPrefix}${filePrefix}${text}${skillSuffix}`;
+  if (isBusy.value) {
+    agent.enqueueMessage(props.sessionId, {
+      rawText: text,
+      content: fullContent,
+      skills: [...skills],
+      files: files.map((f) => ({ ...f })),
+      images: imageAttachments ? [...imageAttachments] : [],
+      connectorIds,
+    });
+  } else {
+    agent.send(props.sessionId, fullContent, imageAttachments, connectorIds);
+  }
   input.value = "";
   promptEditorRef.value?.clear();
   selectedSkills.value = [];
   attachedFiles.value = [];
   attachedImages.value = [];
   nextTick(scrollToBottom);
+}
+
+function onSteerQueued(id: string) {
+  if (agent.steerQueuedMessage(props.sessionId, id)) nextTick(scrollToBottom);
+}
+
+function onSendQueuedNow(id: string) {
+  if (agent.sendQueuedMessageNow(props.sessionId, id)) nextTick(scrollToBottom);
+}
+
+function onEditQueued(id: string) {
+  const removed = agent.removeQueuedMessage(props.sessionId, id);
+  if (!removed) return;
+  input.value = removed.rawText;
+  selectedSkills.value = [...removed.skills];
+  attachedFiles.value = removed.files.map((f) => ({ ...f }));
+  attachedImages.value = removed.images.map((img) => ({
+    id: nextComposerTokenId("image"),
+    name: img.name,
+    mediaType: img.mediaType,
+    data: img.data,
+    size: Math.ceil(img.data.length * 0.75),
+    previewUrl: `data:${img.mediaType};base64,${img.data}`,
+  }));
+  nextTick(() => {
+    promptEditorRef.value?.setText(removed.rawText);
+    for (const file of attachedFiles.value) {
+      addComposerResource({ resourceId: file.id, kind: "file", label: file.name, icon: "📄", value: "" });
+    }
+    for (const name of selectedSkills.value) {
+      addComposerResource({ resourceId: name, kind: "skill", label: name, icon: "✳", value: "" });
+    }
+    for (const image of attachedImages.value) {
+      addComposerResource({ resourceId: image.id, kind: "image", label: image.name, icon: "🖼️", value: "" });
+    }
+    promptEditorRef.value?.focus();
+  });
+}
+
+function onMoveQueued(id: string, direction: "up" | "down") {
+  agent.moveQueuedMessage(props.sessionId, id, direction);
+}
+
+function onRemoveQueued(id: string) {
+  agent.removeQueuedMessage(props.sessionId, id);
 }
 
 function onSkillSelect(name: string) {
@@ -986,7 +1057,6 @@ const isComposing = ref(false);
 function handleKeySend(e: KeyboardEvent) {
   if (e.isComposing || isComposing.value) return;
   if (e.key === "Enter" && !e.shiftKey) {
-    if (isBusy.value) return;
     e.preventDefault();
     send();
   }
@@ -1384,7 +1454,7 @@ defineExpose({ revealNotificationMessage });
       </Transition>
 
     <div class="messages" ref="messagesEl" @scroll="onMessagesScroll">
-      <div v-if="!allMessages.length" class="empty-state">
+      <div v-if="!allMessages.length && !queuedMessages.length" class="empty-state">
         <div class="empty-icon">
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
             <path
@@ -1526,6 +1596,19 @@ defineExpose({ revealNotificationMessage });
         </div>
       </div>
       </template>
+      <PendingQueueBubble
+        v-for="(q, qi) in queuedMessages"
+        :key="q.id"
+        :item="q"
+        :index="qi"
+        :total="queuedMessages.length"
+        :is-busy="isBusy"
+        @steer="onSteerQueued"
+        @send-now="onSendQueuedNow"
+        @edit="onEditQueued"
+        @move="onMoveQueued"
+        @remove="onRemoveQueued"
+      />
     </div>
 
       <Transition name="scroll-btn-fade">
@@ -1757,6 +1840,22 @@ defineExpose({ revealNotificationMessage });
               class="composer-model-select"
               @update:value="agent.switchModel($event, sessionId)"
             />
+            <button
+              v-if="isBusy && hasComposerContent"
+              type="button"
+              class="send-btn queue embedded"
+              data-test="composer-queue-btn"
+              @click="send"
+              :title="t('chat.queue.enqueueBtn')"
+              :aria-label="t('chat.queue.enqueueBtn')"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2.5 4h7.5M2.5 7.5h5.5M2.5 11h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                <path d="M12.5 4v5.5a1.5 1.5 0 0 1-1.5 1.5H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M10.2 9.4 8.6 11l1.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="send-label">{{ t('chat.queue.enqueueBtn') }}</span>
+            </button>
             <button
               v-if="isBusy"
               class="send-btn stop embedded"

@@ -53,12 +53,13 @@ describe("ChatPanel running input", () => {
     wrapper.unmount();
   });
 
-  it("keeps the draft and requires the explicit stop button while busy", async () => {
+  it("enqueues on Enter while busy and keeps the explicit stop button", async () => {
     const agent = useAgentStore();
     agent.runStates.s1 = "working";
     agent.runStartedAt.s1 = Date.now();
     const interrupt = vi.spyOn(agent, "interrupt");
     const send = vi.spyOn(agent, "send");
+    const steer = vi.spyOn(agent, "steerQueuedMessage").mockReturnValue(true);
     const wrapper = mount(ChatPanel, {
       props: { sessionId: "s1", projectId: "p1" },
       global: {
@@ -75,14 +76,25 @@ describe("ChatPanel running input", () => {
     });
 
     const editor = wrapper.get('[data-test="composer-prompt-editor"]');
-    editor.element.textContent = "下一条草稿";
+    editor.element.textContent = "下一条排队消息";
     await editor.trigger("input");
+    expect(wrapper.find('[data-test="composer-queue-btn"]').exists()).toBe(true);
     await editor.trigger("keydown", { key: "Enter", shiftKey: false });
 
     expect(interrupt).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(editor.text()).toBe("下一条草稿");
-    expect(wrapper.get(".composer-busy-hint").text()).toContain("先编辑下一条消息");
+    expect(editor.text()).toBe("");
+    expect(wrapper.get(".composer-busy-hint").text()).toContain("加入排队");
+    expect(wrapper.get('[data-test="pending-queue-item"]').text()).toContain("下一条排队消息");
+    expect(wrapper.get('[data-test="pending-queue-pill"]').text()).toContain("排队中");
+
+    await wrapper.get('[data-test="pending-queue-pill"]').trigger("click");
+    expect(wrapper.find('[data-test="queue-action-steer"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="queue-action-edit"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="queue-action-remove"]').exists()).toBe(true);
+
+    await wrapper.get('[data-test="queue-action-steer"]').trigger("click");
+    expect(steer).toHaveBeenCalledTimes(1);
 
     await wrapper.get(".send-btn.stop").trigger("click");
     expect(interrupt).toHaveBeenCalledWith("s1");
