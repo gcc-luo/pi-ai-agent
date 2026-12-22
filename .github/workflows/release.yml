@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-macos:
     name: Build macOS (Apple Silicon)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -72,7 +72,7 @@ jobs:
 
           pnpm prepare-shell-runtime
           pnpm prepare-sidecar
-          npx tauri build --target aarch64-apple-darwin --bundles app,dmg
+          pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg
 
       - name: Verify macOS bundles
         run: |
@@ -172,7 +172,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm prepare-shell-runtime && pnpm prepare-sidecar && npx tauri build --target x86_64-pc-windows-msvc
+        run: pnpm prepare-shell-runtime && pnpm prepare-sidecar && pnpm tauri build --target x86_64-pc-windows-msvc
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
