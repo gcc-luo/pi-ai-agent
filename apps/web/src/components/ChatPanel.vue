@@ -30,6 +30,7 @@ import { TIP_BLOCK_RE, activeTipBody, activeTipLabel } from "../utils/skill-tips
 import { stripKbContext, getKbSearchMeta, renderKbCitations, type KbCallState, type KbCitationMeta, type KbSearchMeta } from "../utils/kb-context.js";
 import { parseArtifacts } from "../utils/artifacts.js";
 import { summarizeTokenUsage } from "../utils/token-usage.js";
+import { calculateTokensPerSecond, estimateStreamTokens } from "../utils/token-speed.js";
 import { type ComposerResourceSelection, type ComposerResourceToken } from "../utils/composer-tokens.js";
 import TokenUsage from "./TokenUsage.vue";
 import {
@@ -420,6 +421,7 @@ function renderSelectedModelLabel({ option }: { option: SelectOption; handleClos
 }
 const expandedRevision = ref(0);
 const durationClock = ref(Date.now());
+const streamOutputStartedAt = ref<number | null>(null);
 const showScrollButton = ref(false);
 const followLiveOutput = ref(true);
 const newContentBelow = ref(false);
@@ -443,14 +445,21 @@ watch(
   isBusy,
   (busy) => {
     stopDurationTimer();
-    if (!busy) return;
+    if (!busy) {
+      streamOutputStartedAt.value = null;
+      return;
+    }
     durationClock.value = Date.now();
     durationTimer = window.setInterval(() => {
       durationClock.value = Date.now();
-    }, 1000);
+    }, 500);
   },
   { immediate: true },
 );
+
+watch(() => props.sessionId, () => {
+  streamOutputStartedAt.value = null;
+});
 
 function isRunExpanded(runId: string | null): boolean {
   void expandedRevision.value;
@@ -1223,6 +1232,51 @@ const pendingTipLabel = computed(() => {
   return key ? t(key) : null;
 });
 
+const activeRunOutputTokens = computed(() => {
+  if (!isBusy.value) return 0;
+  const list = mergedMessageSources.value;
+  let lastUserIdx = -1;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i]!.role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  let total = 0;
+  for (let i = lastUserIdx + 1; i < list.length; i += 1) {
+    const msg = list[i]!;
+    if (msg.role !== "assistant") continue;
+    const rawUsage = msg.metadata?.usage;
+    const reportedOutput = rawUsage && typeof rawUsage === "object" && !Array.isArray(rawUsage)
+      ? (rawUsage as Record<string, unknown>).output
+      : null;
+    if (typeof reportedOutput === "number" && Number.isFinite(reportedOutput) && reportedOutput > 0) {
+      total += reportedOutput;
+      continue;
+    }
+    for (const part of msg.parts ?? []) {
+      if (part.kind === "text" || part.kind === "thinking") {
+        total += estimateStreamTokens(part.text);
+      }
+    }
+  }
+  return total;
+});
+
+watch(activeRunOutputTokens, (tokens) => {
+  if (isBusy.value && tokens > 0 && streamOutputStartedAt.value === null) {
+    streamOutputStartedAt.value = Date.now();
+  }
+});
+
+const activeTokensPerSec = computed(() => {
+  if (!isBusy.value || streamOutputStartedAt.value === null) return null;
+  return calculateTokensPerSecond(
+    activeRunOutputTokens.value,
+    Math.max(250, durationClock.value - streamOutputStartedAt.value),
+  );
+});
+
 const activeComposerStatus = computed(() => {
   if (!isBusy.value) return "";
   if (pendingPermission.value) return t("chat.statusBar.waitingPermission");
@@ -1514,6 +1568,7 @@ defineExpose({ revealNotificationMessage });
         v-if="isBusy"
         :status-text="activeComposerStatus"
         :elapsed-ms="activeElapsedMs ?? 0"
+        :tokens-per-sec="activeTokensPerSec"
       />
       <div class="composer-input-wrap">
         <ComposerPromptEditor

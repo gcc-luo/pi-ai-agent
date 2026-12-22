@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatProcessingDuration } from "../../utils/chat-run-presentation.js";
+import { formatTokenSpeed } from "../../utils/token-speed.js";
 
-defineProps<{
+const props = defineProps<{
   statusText: string;
   elapsedMs: number;
+  tokensPerSec?: number | null;
 }>();
+
+const speedLabel = computed(() => formatTokenSpeed(props.tokensPerSec));
 </script>
 
 <template>
@@ -21,7 +26,11 @@ defineProps<{
       </svg>
       <span class="composer-status-text">{{ statusText }}</span>
     </span>
-    <span class="composer-status-elapsed">{{ formatProcessingDuration(elapsedMs) }}</span>
+    <span class="composer-status-right">
+      <span v-if="speedLabel" class="composer-status-speed">{{ speedLabel }}</span>
+      <span v-if="speedLabel" class="composer-status-sep" aria-hidden="true">·</span>
+      <span class="composer-status-elapsed">{{ formatProcessingDuration(elapsedMs) }}</span>
+    </span>
   </div>
 </template>
 
@@ -60,10 +69,25 @@ defineProps<{
   white-space: nowrap;
 }
 
-.composer-status-elapsed {
+.composer-status-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: 0 0 auto;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+}
+
+.composer-status-speed {
+  white-space: nowrap;
+}
+
+.composer-status-sep {
+  color: var(--text-muted);
+}
+
+.composer-status-elapsed {
+  white-space: nowrap;
 }
 </style>
