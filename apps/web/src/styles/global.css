@@ -108,6 +108,12 @@
   /* Scrollbar (light) */
   --scrollbar-thumb: #d1d8e0;
   --scrollbar-thumb-hover: #a0aab5;
+
+  /* Work group & timeline */
+  --work-rail: #e2e8f0;
+  --work-step-beam: #111827;
+  --work-tooltip-bg: #1f2937;
+  --work-tooltip-text: #f9fafb;
 }
 
 /* ─── Dark Mode ─── */
@@ -185,6 +191,11 @@
   /* Scrollbar (dark) */
   --scrollbar-thumb: #3d4452;
   --scrollbar-thumb-hover: #5a6577;
+
+  --work-rail: #2f3542;
+  --work-step-beam: #f3f4f6;
+  --work-tooltip-bg: #2a2f3a;
+  --work-tooltip-text: #f3f4f6;
 }
 
 
@@ -263,6 +274,11 @@
   /* Scrollbar (gray) */
   --scrollbar-thumb: #5a5a5a;
   --scrollbar-thumb-hover: #777777;
+
+  --work-rail: #4d4d4d;
+  --work-step-beam: #ffffff;
+  --work-tooltip-bg: #222222;
+  --work-tooltip-text: #ffffff;
 }
 
 /* ── Reset & Base ─── */
