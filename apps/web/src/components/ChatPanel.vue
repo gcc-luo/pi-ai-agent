@@ -2793,24 +2793,24 @@ defineExpose({ revealNotificationMessage });
 .composer-add-popover {
   box-sizing: border-box;
   position: absolute;
-  right: 0;
   bottom: calc(100% + 8px);
   left: 0;
   z-index: 30;
   display: flex;
+  width: min(460px, 100%);
   max-height: min(60vh, 520px);
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-default);
-  border-radius: 16px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--bg-surface) 97%, transparent);
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
   backdrop-filter: blur(16px);
 }
 
 .composer-add-heading {
   flex: 0 0 auto;
-  padding: 12px 16px 9px;
+  padding: 10px 14px 8px;
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;

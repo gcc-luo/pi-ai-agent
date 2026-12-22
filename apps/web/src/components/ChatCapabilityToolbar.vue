@@ -188,8 +188,14 @@ function selectKnowledgeBase(kb: KbDto) {
   min-width: 0;
   height: min(254px, calc(60vh - 44px));
   min-height: 0;
-  grid-template-columns: minmax(158px, 26%) minmax(0, 1fr);
+  grid-template-columns: 140px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+}
+
+@media (max-width: 480px) {
+  .capability-menu {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
 }
 
 .capability-menu-categories {
