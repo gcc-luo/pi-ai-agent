@@ -1221,7 +1221,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     "chat.workRhythm.phase": "第 {index}/{total} 阶段",
     "chat.workRhythm.running": "进行中",
     "chat.workRhythm.edited": "已修改 {files}",
-    "chat.workRhythm.editedMore": "已修改 {files}（共 {count} 个）",
+    "chat.workRhythm.editedMore": "已修改 {files}（另 {count} 个）",
     "chat.workRhythm.failedStep": "失败：{step}",
     "chat.workRhythm.openPhase": "点击展开",
     "chat.workRhythm.openFailure": "点击定位失败步骤",
