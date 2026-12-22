@@ -13,7 +13,7 @@ describe("ChatPanel running input", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
   });
 
-  it("shows each run's usage at its header and cumulative usage above the composer without replay double counting", async () => {
+  it("shows each run's usage in its action bar and cumulative usage above the composer without replay double counting", async () => {
     const agent = useAgentStore();
     agent.streams.s1 = [
       { id: "old-user", role: "user", createdAt: 1000, status: "complete", parts: [{ kind: "text", text: "old request" }], metadata: null },
@@ -34,17 +34,22 @@ describe("ChatPanel running input", () => {
     expect(total.get(".token-in").text()).toBe("↑12.0K");
     expect(total.get(".token-out").text()).toBe("↓1.2K");
     expect(total.text()).not.toContain("本次");
-    const headers = wrapper.findAll(".activity-summary");
-    expect(headers).toHaveLength(2);
-    expect(headers[0]!.text()).toContain("已工作 30s");
-    expect(headers[0]!.get(".token-in").text()).toBe("↑10.0K");
-    expect(headers[1]!.get(".token-in").text()).toBe("↑2.0K");
-    expect(headers[1]!.get(".token-out").text()).toBe("↓200");
-    expect(headers[1]!.text()).toContain("1 次调用");
+    const actionBars = wrapper.findAll(".message-action-bar");
+    expect(actionBars).toHaveLength(2);
+    expect(actionBars[0]!.get(".action-usage-btn").text()).toBe("11.0K");
+    await actionBars[0]!.get(".action-usage-btn").trigger("click");
+    expect(actionBars[0]!.get(".usage-popover").text()).toContain("10,000");
+    expect(actionBars[0]!.get(".usage-popover").text()).toContain("1,000");
+    expect(actionBars[0]!.get(".usage-popover").text()).toContain("30s");
+    expect(actionBars[1]!.get(".action-usage-btn").text()).toBe("2.2K");
+    await actionBars[1]!.get(".action-usage-btn").trigger("click");
+    expect(actionBars[1]!.get(".usage-popover").text()).toContain("2,000");
+    expect(actionBars[1]!.get(".usage-popover").text()).toContain("200");
+    expect(actionBars[1]!.get(".usage-popover").text()).toContain("1 次调用");
     agent.appendUser("s1", "next question");
     await flushPromises();
     expect(total.get(".token-in").text()).toBe("↑12.0K");
-    expect(headers[0]!.get(".token-in").text()).toBe("↑10.0K");
+    expect(actionBars[0]!.get(".action-usage-btn").text()).toBe("11.0K");
     wrapper.unmount();
   });
 
@@ -106,7 +111,7 @@ describe("ChatPanel running input", () => {
     });
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.get(".msg.assistant .agent-activity").text()).toContain("正在工作");
+    expect(wrapper.get(".msg.assistant .work-group").text()).toContain("正在处理");
     expect(wrapper.find(".msg.assistant .msg-avatar-label").exists()).toBe(false);
 
     agent.handle({
@@ -188,11 +193,11 @@ describe("ChatPanel running input", () => {
 
     const assistantMessages = wrapper.findAll(".msg.assistant");
     expect(assistantMessages).toHaveLength(2);
-    expect(assistantMessages[0]!.find(".agent-activity").exists()).toBe(true);
-    expect(assistantMessages[0]!.element.firstElementChild?.classList.contains("agent-activity")).toBe(true);
+    expect(assistantMessages[0]!.find(".work-group").exists()).toBe(true);
+    expect(assistantMessages[0]!.element.firstElementChild?.classList.contains("work-group")).toBe(true);
     expect(assistantMessages[1]!.text()).toContain("你好，我可以帮助你开发和排查项目。");
     expect(wrapper.findAll(".msg.assistant .msg-avatar-label")).toHaveLength(0);
-    expect(wrapper.findAll(".msg.assistant .msg-actions")).toHaveLength(1);
+    expect(wrapper.findAll(".msg.assistant .message-action-bar")).toHaveLength(1);
   });
 
   it("reveals the exact message when navigation supplies its id", async () => {

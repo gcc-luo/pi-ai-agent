@@ -18,8 +18,6 @@ import ChatCapabilityToolbar from "./ChatCapabilityToolbar.vue";
 import ConnectorIcon from "./ConnectorIcon.vue";
 import ResourceKindIcon from "./ResourceKindIcon.vue";
 import ChatKbBanner from "./ChatKbBanner.vue";
-import ChatKbCallCard from "./ChatKbCallCard.vue";
-import type { KbCallState } from "./ChatKbCallCard.vue";
 import type {
   MessagePart,
   ArtifactItem,
@@ -29,19 +27,23 @@ import type {
 } from "@pi-web-ui/shared";
 import { renderMarkdown } from "../utils/markdown.js";
 import { TIP_BLOCK_RE, activeTipBody, activeTipLabel } from "../utils/skill-tips.js";
-import { stripKbContext, getKbSearchMeta, renderKbCitations, type KbCitationMeta, type KbSearchMeta } from "../utils/kb-context.js";
+import { stripKbContext, getKbSearchMeta, renderKbCitations, type KbCallState, type KbCitationMeta, type KbSearchMeta } from "../utils/kb-context.js";
 import { parseArtifacts } from "../utils/artifacts.js";
 import { summarizeTokenUsage } from "../utils/token-usage.js";
 import { type ComposerResourceSelection, type ComposerResourceToken } from "../utils/composer-tokens.js";
 import TokenUsage from "./TokenUsage.vue";
 import {
-  annotateChatRuns,
-  formatProcessingDuration,
   mergeChatMessageSources,
 } from "../utils/chat-run-presentation.js";
+import {
+  annotateChatWorkRuns,
+  getExpandedBlockState,
+  setExpandedBlockState,
+} from "../utils/chat-work-projection.js";
 import ArtifactCard from "./ArtifactCard.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
-import AgentActivity from "./AgentActivity.vue";
+import WorkGroupBlock from "./chat/WorkGroupBlock.vue";
+import MessageActionBar from "./chat/MessageActionBar.vue";
 
 const props = defineProps<{ sessionId: string; projectId: string }>();
 const emit = defineEmits<{
@@ -415,7 +417,7 @@ function renderModelOptionLabel(option: SelectOption) {
 function renderSelectedModelLabel({ option }: { option: SelectOption; handleClose: () => void }) {
   return renderModelOptionLabel(option);
 }
-const expandedRunIds = ref<Set<string>>(new Set());
+const expandedRevision = ref(0);
 const durationClock = ref(Date.now());
 const showScrollButton = ref(false);
 const followLiveOutput = ref(true);
@@ -449,12 +451,21 @@ watch(
   { immediate: true },
 );
 
+function isRunExpanded(runId: string | null): boolean {
+  void expandedRevision.value;
+  return runId ? getExpandedBlockState(props.sessionId, runId) : false;
+}
+
 function toggleRun(runId: string | null, canToggle: boolean) {
   if (!runId || !canToggle) return;
-  const next = new Set(expandedRunIds.value);
-  if (next.has(runId)) next.delete(runId);
-  else next.add(runId);
-  expandedRunIds.value = next;
+  setExpandedBlockState(props.sessionId, runId, !getExpandedBlockState(props.sessionId, runId));
+  expandedRevision.value += 1;
+}
+
+function expandRun(runId: string | null) {
+  if (!runId) return;
+  setExpandedBlockState(props.sessionId, runId, true);
+  expandedRevision.value += 1;
 }
 
 const compaction = computed(() => agent.compactionFor(props.sessionId));
@@ -1079,10 +1090,11 @@ const allMessages = computed(() => {
     };
   });
 
-  const annotated = annotateChatRuns(decorated, {
+  const annotated = annotateChatWorkRuns(decorated, {
+    sessionId: props.sessionId,
     isBusy: isBusy.value,
     activeElapsedMs: activeElapsedMs.value,
-    expandedRunIds: expandedRunIds.value,
+    kbSearchByMessage: kbSearchByMessage.value,
     outcome: agent.runOutcomeFor(props.sessionId),
     waitingForPermission: Boolean(pendingPermission.value),
   });
@@ -1310,36 +1322,18 @@ defineExpose({ revealNotificationMessage });
           revealed: revealedMessageId === m.id,
         }]"
       >
-        <AgentActivity
-          v-if="m.showActivity && m.activity"
-          :activity="m.activity"
-          :expanded="m.runExpanded"
-          :can-toggle="m.canToggleRun"
-          @toggle="toggleRun(m.runId, m.canToggleRun)"
+        <WorkGroupBlock
+          v-if="m.showWorkGroup && m.workGroup"
+          :group="m.workGroup"
+          :expanded="isRunExpanded(m.runId)"
+          :can-toggle="m.workGroup.steps.length > 0"
+          @toggle="toggleRun(m.runId, m.workGroup.steps.length > 0)"
+          @expand="expandRun(m.runId)"
         />
-        <button
-          v-if="!m.showActivity && m.showRunStatus && m.displayDurationMs !== null"
-          type="button"
-          class="assistant-duration"
-          :class="{ expanded: m.runExpanded, toggleable: m.canToggleRun }"
-          :aria-expanded="m.canToggleRun ? m.runExpanded : undefined"
-          :aria-disabled="!m.canToggleRun"
-          :title="m.canToggleRun
-            ? (m.runExpanded
-              ? t('chat.collapseRunHistory')
-              : t('chat.expandRunHistory'))
-            : undefined"
-          @click="toggleRun(m.runId, m.canToggleRun)"
-        >
-          <span>{{ t('chat.processedDuration', { duration: formatProcessingDuration(m.displayDurationMs) }) }}</span>
-          <svg v-if="m.canToggleRun" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-            <path d="M4.5 2.5 8 6 4.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
         <div v-if="!m.statusOnly" class="msg-body">
           <template v-for="(p, pi) in m.parts" :key="pi">
             <!-- Image part — show thumbnail in message bubble -->
-            <div v-if="p.kind === 'image' && !m.hideNonTextContent" class="msg-image-wrap">
+            <div v-if="p.kind === 'image'" class="msg-image-wrap">
               <img
                 :src="`data:${p.mediaType};base64,${p.data}`"
                 :alt="p.name"
@@ -1380,7 +1374,7 @@ defineExpose({ revealNotificationMessage });
             <div v-else-if="p.kind === 'text' && !m.hideActivityText" class="msg-content" @click="onMsgContentClick" v-html="renderKbCitations(renderMarkdown(p.text), m.chunkMap)"></div>
           </template>
           <!-- Artifact cards (files delivered by the agent) -->
-          <template v-if="m.artifacts?.length && !m.hideNonTextContent">
+          <template v-if="m.artifacts?.length">
             <div v-if="m.artifacts.some(isAvailableArtifact)" class="artifact-cards">
               <ArtifactCard
                 v-for="a in m.artifacts.filter(isAvailableArtifact)"
@@ -1400,12 +1394,18 @@ defineExpose({ revealNotificationMessage });
             </div>
           </template>
         </div>
-        <!-- KB search call card (shown under user messages) -->
-        <ChatKbCallCard v-if="m.role === 'user' && m.kbSearch" :state="m.kbSearch" />
+        <MessageActionBar
+          v-if="m.role === 'assistant' && !m.statusOnly && m.showMessageActions && !m.streaming"
+          :copy-text="messagePlainText(m)"
+          :copied="copiedMsgId === m.id"
+          :created-at="m.createdAt"
+          :usage="m.turnUsage"
+          :duration-ms="m.turnDurationMs"
+          @copy="copyMessage(m)"
+        />
         <div
-          v-if="!m.statusOnly && m.showMessageActions && !m.streaming"
-          class="msg-actions"
-          :class="m.role"
+          v-if="m.role === 'user' && !m.statusOnly && m.showMessageActions && !m.streaming"
+          class="msg-actions user"
         >
           <button
             v-if="!m.streaming && messagePlainText(m)"
@@ -2037,19 +2037,6 @@ defineExpose({ revealNotificationMessage });
   margin-top: 7px;
 }
 
-.msg.assistant .msg-actions {
-  text-align: left;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--transition-fast);
-}
-
-.msg.assistant:hover .msg-actions,
-.msg.assistant:focus-within .msg-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 /* Match Codex's live-answer rhythm: keep transient metadata out of the way
    while content is arriving and use one quiet caret as the only text-level
    progress affordance. The run header remains the primary status indicator. */
@@ -2083,13 +2070,6 @@ defineExpose({ revealNotificationMessage });
   }
 }
 
-@media (hover: none) {
-  .msg.assistant .msg-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
 /* Copy button: always visible in the message actions row */
 .msg-copy-btn {
   display: inline-flex;
@@ -2119,51 +2099,6 @@ defineExpose({ revealNotificationMessage });
 
 .msg-copy-btn.copied {
   color: var(--accent);
-}
-
-.assistant-duration {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  justify-content: flex-start;
-  width: min(720px, 68vw);
-  max-width: 100%;
-  margin: 0 0 2px;
-  padding: 0 0 9px;
-  border: 0;
-  border-bottom: 1px solid var(--border-default);
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  text-align: left;
-  cursor: default;
-  opacity: 1;
-}
-
-.assistant-duration svg {
-  flex: none;
-  color: var(--text-faint);
-  transition: transform var(--transition-fast), color var(--transition-fast);
-}
-
-.assistant-duration.toggleable {
-  cursor: pointer;
-}
-
-.assistant-duration.toggleable:hover {
-  color: var(--text-secondary);
-  border-bottom-color: var(--border-active);
-}
-
-.assistant-duration.toggleable:hover svg {
-  color: var(--text-secondary);
-}
-
-.assistant-duration.expanded svg {
-  transform: rotate(90deg);
 }
 
 /* ─── Artifact Cards ─── */

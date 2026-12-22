@@ -11,7 +11,8 @@ describe("ChatPanel assistant presentation", () => {
     expect(source).not.toContain('src="/panda-agent-avatar-22px.svg"');
     expect(source).toContain("Assistant replies are document-style content");
     expect(source).toContain("width: min(880px, 100%);");
-    expect(source).toContain("v-if=\"!m.statusOnly && m.showMessageActions && !m.streaming\"");
+    expect(source).toContain("<MessageActionBar");
+    expect(source).toContain('v-if="m.role === \'assistant\' && !m.statusOnly && m.showMessageActions && !m.streaming"');
   });
 
   it("groups file and capability selection under one composer add menu", async () => {
@@ -67,13 +68,16 @@ describe("ChatPanel assistant presentation", () => {
     expect(source).not.toContain("scrollToTop");
   });
 
-  it("does not follow tool-part updates and delegates process rendering to AgentActivity", async () => {
+  it("delegates process rendering and kb search display to WorkGroupBlock", async () => {
     const source = await readFile(componentPath, "utf8");
 
-    expect(source).toContain('import AgentActivity from "./AgentActivity.vue"');
-    expect(source).toContain("<AgentActivity");
+    expect(source).toContain('import WorkGroupBlock from "./chat/WorkGroupBlock.vue"');
+    expect(source).toContain("<WorkGroupBlock");
+    expect(source).not.toContain("AgentActivity");
+    expect(source).not.toContain("ChatKbCallCard");
+    expect(source).toContain("renderKbCitations");
     expect(source).not.toContain("runArtifacts");
-    expect(source).toContain('v-if="m.artifacts?.length && !m.hideNonTextContent"');
+    expect(source).toContain('v-if="m.artifacts?.length"');
     expect(source).not.toContain("messages.value.map((m) => m.parts.length)");
     expect(source).toContain("liveTextSignature");
   });
