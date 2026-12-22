@@ -197,17 +197,17 @@ function onKeyDown(event: KeyboardEvent) {
   color: var(--rose);
 }
 
-.work-rhythm:hover .work-rhythm-cluster:not(:hover) .work-rhythm-beat {
+.work-rhythm:not([data-brush]):hover .work-rhythm-cluster:not(:hover) .work-rhythm-beat {
   opacity: 0.35;
 }
-.work-rhythm[data-brush] .work-rhythm-beat {
+.work-rhythm[data-brush] .work-rhythm-cluster .work-rhythm-beat {
   opacity: 0.25;
 }
-.work-rhythm[data-brush="1"] .work-rhythm-beat[data-level="1"],
-.work-rhythm[data-brush="2"] .work-rhythm-beat[data-level="2"],
-.work-rhythm[data-brush="3"] .work-rhythm-beat[data-level="3"],
-.work-rhythm[data-brush="4"] .work-rhythm-beat[data-level="4"],
-.work-rhythm[data-brush="error"] .work-rhythm-beat[data-error="true"] {
+.work-rhythm[data-brush="1"] .work-rhythm-cluster .work-rhythm-beat[data-level="1"],
+.work-rhythm[data-brush="2"] .work-rhythm-cluster .work-rhythm-beat[data-level="2"],
+.work-rhythm[data-brush="3"] .work-rhythm-cluster .work-rhythm-beat[data-level="3"],
+.work-rhythm[data-brush="4"] .work-rhythm-cluster .work-rhythm-beat[data-level="4"],
+.work-rhythm[data-brush="error"] .work-rhythm-cluster .work-rhythm-beat[data-error="true"] {
   opacity: 1;
 }
 
@@ -230,6 +230,18 @@ function onKeyDown(event: KeyboardEvent) {
   flex-direction: column;
   gap: 6px;
   pointer-events: none;
+}
+.work-rhythm-card .work-rhythm-beat {
+  color: var(--work-tooltip-text);
+  opacity: 0.72;
+}
+.work-rhythm-card .work-rhythm-beat[data-level="3"],
+.work-rhythm-card .work-rhythm-beat[data-level="4"] {
+  opacity: 1;
+}
+.work-rhythm-card .work-rhythm-beat[data-error="true"] {
+  color: #fca5a5;
+  opacity: 1;
 }
 .work-rhythm-card-title {
   font-size: 12.5px;
