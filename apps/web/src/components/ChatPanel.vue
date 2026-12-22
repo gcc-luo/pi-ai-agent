@@ -2077,39 +2077,6 @@ defineExpose({ revealNotificationMessage });
   margin-top: 7px;
 }
 
-/* Match Codex's live-answer rhythm: keep transient metadata out of the way
-   while content is arriving and use one quiet caret as the only text-level
-   progress affordance. The run header remains the primary status indicator. */
-.msg.assistant.streaming .msg-content:last-of-type :deep(p:last-child)::after,
-.msg.assistant.streaming .msg-content:last-of-type :deep(li:last-child)::after,
-.msg.assistant.streaming .msg-content:last-of-type :deep(h1:last-child)::after,
-.msg.assistant.streaming .msg-content:last-of-type :deep(h2:last-child)::after,
-.msg.assistant.streaming .msg-content:last-of-type :deep(h3:last-child)::after {
-  content: "";
-  display: inline-block;
-  width: 5px;
-  height: 13px;
-  margin-left: 3px;
-  border-radius: 1px;
-  background: var(--text-muted);
-  vertical-align: -2px;
-  animation: streamingCaret 1s steps(2, jump-none) infinite;
-}
-
-@keyframes streamingCaret {
-  50% { opacity: 0.2; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .msg.assistant.streaming .msg-content:last-of-type :deep(p:last-child)::after,
-  .msg.assistant.streaming .msg-content:last-of-type :deep(li:last-child)::after,
-  .msg.assistant.streaming .msg-content:last-of-type :deep(h1:last-child)::after,
-  .msg.assistant.streaming .msg-content:last-of-type :deep(h2:last-child)::after,
-  .msg.assistant.streaming .msg-content:last-of-type :deep(h3:last-child)::after {
-    animation: none;
-  }
-}
-
 /* Copy button: always visible in the message actions row */
 .msg-copy-btn {
   display: inline-flex;
